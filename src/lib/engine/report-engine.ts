@@ -14,7 +14,7 @@ export class ReportEngine {
 
   private static parseAmount(val: string | null): number {
     if (!val) return 0;
-    // Remove commas and currency symbols
+    // Remove commas, currency symbols, and non-numeric junk
     const cleaned = val.replace(/[^0-9]/g, '');
     return parseInt(cleaned) || 0;
   }
@@ -29,17 +29,15 @@ export class ReportEngine {
 
   private static extractAccounts(text: string): LoanAccount[] {
     const accounts: LoanAccount[] = [];
-    const sectionParts = text.split(PATTERNS.ACCOUNTS.SECTION_START);
     
+    // Bureau-specific block identification
+    // We look for common markers of account lists
+    const sectionParts = text.split(PATTERNS.ACCOUNTS.SECTION_START);
     if (sectionParts.length < 2) return [];
     
-    // We only process the text after the Account Information header
-    // but before the Enquiry Information header to avoid cross-pollution
-    const afterSectionHeader = sectionParts[1];
-    const accountSectionText = afterSectionHeader.split(PATTERNS.ACCOUNTS.ENQUIRY_START)[0];
+    const accountSectionText = sectionParts[1].split(PATTERNS.ACCOUNTS.ENQUIRY_START)[0];
     
-    // Split into individual blocks. 
-    // Most bureaus use "Member Name" or similar as the row/block start.
+    // Split into individual account blocks based on common labels like "Member Name" or "Bank Name"
     const blocks = accountSectionText.split(PATTERNS.ACCOUNTS.BLOCK_START_CIBIL).filter(b => b.trim().length > 30);
 
     blocks.forEach(block => {
@@ -51,14 +49,13 @@ export class ReportEngine {
       const status = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_STATUS);
       const date = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_DATE);
       
-      // Extract DPD history - looking for strings of digits/codes in the payment grid
       const dpdMatches = block.match(PATTERNS.ACCOUNTS.DPD_STRING);
 
       if (inst.value || type.value) {
         accounts.push({
           institutionName: { value: inst.value || 'Unknown Institution', confidence: inst.confidence },
-          loanType: { value: type.value || 'Generic Loan', confidence: type.confidence },
-          accountNumber: { value: 'REDACTED', confidence: 100 },
+          loanType: { value: type.value || 'General Account', confidence: type.confidence },
+          accountNumber: { value: 'MASKED', confidence: 100 },
           ownershipType: { value: 'Individual', confidence: 50 },
           openDate: { value: date.value, confidence: date.confidence },
           currentBalance: { value: this.parseAmount(balStr.value), confidence: balStr.confidence },
@@ -79,19 +76,18 @@ export class ReportEngine {
     if (parts.length < 2) return [];
 
     const enquirySection = parts[1];
-    // Simple line-based heuristic for enquiries: Date followed by Amount
-    // Regex: [DD-MM-YYYY] [Member Name] [Amount]
-    const enquiryLines = enquirySection.split('\n').filter(l => l.includes('/') || l.includes('-'));
+    // Heuristic: Identify lines containing a date and an amount
+    const enquiryLines = enquirySection.split('\n').filter(l => l.match(/\d{2}[-/]\d{2}[-/]\d{4}/));
 
     enquiryLines.forEach(line => {
       const dateMatch = line.match(/\d{2}[-/]\d{2}[-/]\d{4}/);
       const amountMatch = line.match(/[\d,]{4,}/);
       if (dateMatch) {
         enquiries.push({
-          institutionName: { value: line.replace(dateMatch[0], '').replace(amountMatch ? amountMatch[0] : '', '').trim(), confidence: 40 },
+          institutionName: { value: line.replace(dateMatch[0], '').replace(amountMatch ? amountMatch[0] : '', '').trim() || 'Unknown Member', confidence: 40 },
           date: { value: dateMatch[0], confidence: 95 },
           amount: { value: amountMatch ? this.parseAmount(amountMatch[0]) : 0, confidence: amountMatch ? 80 : 0 },
-          purpose: { value: 'General Enquiry', confidence: 20 }
+          purpose: { value: 'Direct Credit Enquiry', confidence: 20 }
         });
       }
     });
@@ -127,7 +123,7 @@ export class ReportEngine {
     const accounts = this.extractAccounts(text);
     const enquiries = this.extractEnquiries(text);
 
-    // Derived analysis
+    // Derived analysis based strictly on extracted data
     const analysis = calculateAnalysis(accounts, enquiries);
 
     return {

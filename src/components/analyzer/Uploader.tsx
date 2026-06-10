@@ -1,7 +1,7 @@
 
 "use client";
 
-import React, { useCallback, useState, useEffect } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Upload, ShieldCheck, Lock, FileText, ImageIcon, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
@@ -40,14 +40,50 @@ export default function Uploader({ onReportExtracted }: UploaderProps) {
     return fullText;
   };
 
+  const extractTextFromScannedPDF = async (file: File): Promise<string> => {
+    setStatus('No text layer found. Converting PDF to Image for OCR...');
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await pdfjs.getDocument({ data: arrayBuffer }).promise;
+    
+    let fullOcrText = '';
+    const pagesToOcr = Math.min(pdf.numPages, 3); // OCR first 3 pages to prevent timeout
+
+    for (let i = 1; i <= pagesToOcr; i++) {
+      setStatus(`OCR: Rendering Page ${i}/${pagesToOcr}...`);
+      const page = await pdf.getPage(i);
+      const viewport = page.getViewport({ scale: 2.0 });
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d');
+      if (!context) continue;
+
+      canvas.height = viewport.height;
+      canvas.width = viewport.width;
+
+      await page.render({ canvasContext: context, viewport }).promise;
+
+      const worker = await createWorker('eng');
+      const { data: { text } } = await worker.recognize(canvas);
+      await worker.terminate();
+      fullOcrText += text + '\n';
+    }
+    
+    return fullOcrText;
+  };
+
   const extractTextFromImage = async (file: File): Promise<string> => {
     setStatus('Initializing OCR Engine...');
     const worker = await createWorker('eng');
     
-    setStatus('Performing Optical Character Recognition...');
-    const { data: { text } } = await worker.recognize(file);
-    await worker.terminate();
-    return text;
+    // Use URL.createObjectURL to ensure the image is readable by Tesseract
+    const imageUrl = URL.createObjectURL(file);
+    try {
+      setStatus('Performing Optical Character Recognition...');
+      const { data: { text } } = await worker.recognize(imageUrl);
+      return text;
+    } finally {
+      URL.revokeObjectURL(imageUrl);
+      await worker.terminate();
+    }
   };
 
   const processFile = async (file: File) => {
@@ -61,24 +97,18 @@ export default function Uploader({ onReportExtracted }: UploaderProps) {
 
       if (isPDF) {
         extractedText = await extractTextFromPDF(file);
-        // Fallback to OCR if PDF has no text layer
+        // Fallback to OCR if PDF has no text layer (Scanned document)
         if (extractedText.trim().length < 100) {
-          setStatus('No text layer found. Switching to OCR...');
-          // For simplicity, we process first page as image if text-less
-          // In production, we would convert PDF pages to canvas/images here
-          toast({
-            title: "Scanned PDF Detected",
-            description: "Attempting OCR extraction on text-less document.",
-          });
+          extractedText = await extractTextFromScannedPDF(file);
         }
       } else if (isImage) {
         extractedText = await extractTextFromImage(file);
       } else {
-        throw new Error('Unsupported file format');
+        throw new Error('Unsupported file format. Please upload PDF or Image.');
       }
 
       if (extractedText.trim().length < 50) {
-        throw new Error('Insufficient text extracted for analysis');
+        throw new Error('Insufficient text found in document. Please ensure the document is clear and readable.');
       }
 
       setStatus('Running Bureau Extraction Engine...');
@@ -88,18 +118,18 @@ export default function Uploader({ onReportExtracted }: UploaderProps) {
         toast({
           variant: "destructive",
           title: "Incomplete Extraction",
-          description: "Could not find a valid credit score in the document.",
+          description: "Could not find a valid credit score in the document. Using raw data for audit.",
         });
       } else {
         toast({
           title: "Extraction Successful",
-          description: `Analysis complete for ${report.applicant.name.value || 'Report'}.`,
+          description: `Analysis complete for ${report.applicant.name.value || 'Anonymous Applicant'}.`,
         });
       }
 
       onReportExtracted(report);
     } catch (err: any) {
-      console.error(err);
+      console.error('Extraction Error:', err);
       toast({
         variant: "destructive",
         title: "Extraction Error",
@@ -128,7 +158,7 @@ export default function Uploader({ onReportExtracted }: UploaderProps) {
       <div className="text-center space-y-4">
         <h1 className="text-5xl font-headline font-bold text-foreground tracking-tight">Vigil Credit</h1>
         <p className="text-xl text-muted-foreground font-light">
-          Real-world local document extraction engine.
+          Local, privacy-first bureau report extraction engine.
         </p>
       </div>
 
@@ -160,18 +190,18 @@ export default function Uploader({ onReportExtracted }: UploaderProps) {
         </div>
 
         <div className="text-center space-y-2">
-          <h3 className="text-2xl font-headline font-semibold">Upload Real CIBIL Report</h3>
+          <h3 className="text-2xl font-headline font-semibold">Upload CIBIL Report</h3>
           <p className="text-muted-foreground text-sm max-w-sm mx-auto">
-            Actual PDF or Image extraction. No data is sent to any server.
+            Drop your PDF or Image here. All processing happens 100% locally in your browser.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-medium text-muted-foreground mt-4">
           <span className="flex items-center gap-1.5 bg-muted/50 px-3 py-1.5 rounded-full border border-border">
-            <FileText className="w-3 h-3" /> PDF Layer Extraction
+            <FileText className="w-3 h-3" /> PDF Layer
           </span>
           <span className="flex items-center gap-1.5 bg-muted/50 px-3 py-1.5 rounded-full border border-border">
-            <ImageIcon className="w-3 h-3" /> Local OCR Engine
+            <ImageIcon className="w-3 h-3" /> Local OCR
           </span>
           <span className="flex items-center gap-1.5 bg-muted/50 px-3 py-1.5 rounded-full border border-border text-accent">
             <Lock className="w-3 h-3" /> 100% Private
@@ -189,9 +219,9 @@ export default function Uploader({ onReportExtracted }: UploaderProps) {
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-8">
         {[
-          { icon: ShieldCheck, title: "No Mocks", desc: "This performs actual regex matching and parsing on real data." },
-          { icon: Lock, title: "Safe Context", desc: "Parsing happens inside a sandboxed browser environment." },
-          { icon: FileText, title: "Raw Audit", desc: "View the exact text extracted from your document." }
+          { icon: ShieldCheck, title: "Zero Data Leak", desc: "No files or data are ever uploaded to any server." },
+          { icon: Lock, title: "WASM Execution", desc: "High-performance extraction runs in a secure sandbox." },
+          { icon: FileText, title: "Deterministic", desc: "Rule-based parsing ensures no hallucinated results." }
         ].map((feat, i) => (
           <div key={i} className="flex flex-col items-center text-center gap-3 p-4">
             <div className="w-12 h-12 bg-secondary rounded-xl flex items-center justify-center text-accent">
