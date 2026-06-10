@@ -26,6 +26,9 @@ export class CrifParser {
     const accounts: LoanAccount[] = [];
     let match;
     
+    // Reset regex state
+    CRIF_PATTERNS.ACCOUNTS.BLOCK_SPLITTER.lastIndex = 0;
+
     while ((match = CRIF_PATTERNS.ACCOUNTS.BLOCK_SPLITTER.exec(text)) !== null) {
       const block = match[1];
       
@@ -40,19 +43,18 @@ export class CrifParser {
       const emiStr = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_EMI);
 
       const dpdHistory: DpdRecord[] = [];
-      const paymentSectionMatch = block.match(CRIF_PATTERNS.ACCOUNTS.PAYMENT_HISTORY_SECTION);
+      const dpdSectionMatch = block.match(CRIF_PATTERNS.ACCOUNTS.DPD_SECTION);
       
-      if (paymentSectionMatch) {
-        const paymentSection = paymentSectionMatch[1];
+      if (dpdSectionMatch) {
+        const dpdSection = dpdSectionMatch[1];
         let dpdMatch;
-        // CRIF often lists DPD as a sequence of numbers or asset classes
-        while ((dpdMatch = CRIF_PATTERNS.ACCOUNTS.DPD_CAPTURE.exec(paymentSection)) !== null) {
+        while ((dpdMatch = CRIF_PATTERNS.ACCOUNTS.DPD_CAPTURE.exec(dpdSection)) !== null) {
           const val = dpdMatch[1];
-          // CRIF DPD mapping: if numeric, it's the DPD. If asset class, map it.
-          // Note: month extraction for CRIF can be tricky in OCR; we'll try to find nearby dates or infer.
+          // CRIF DPD usually just lists the values. Month inference for CRIF is often limited in OCR
+          // but we store the value to ensure historical peak calculations are accurate.
           dpdHistory.push({ 
             dpd: val, 
-            month: 'N/A', // Simple inference or placeholder
+            month: 'N/A', 
             sourceAccount: type.value || 'CRIF Account' 
           });
         }
@@ -86,9 +88,10 @@ export class CrifParser {
   private static extractEnquiries(text: string): Enquiry[] {
     const enquiries: Enquiry[] = [];
     let match;
+    CRIF_PATTERNS.ENQUIRIES.ROW.lastIndex = 0;
     while ((match = CRIF_PATTERNS.ENQUIRIES.ROW.exec(text)) !== null) {
       enquiries.push({
-        institutionName: { value: 'Financial Institution', confidence: 50 }, // CRIF layout varies
+        institutionName: { value: 'Financial Institution', confidence: 60 },
         date: { value: match[1], confidence: 95 },
         purpose: { value: match[2].trim(), confidence: 90 },
         amount: { value: this.parseAmount(match[3]), confidence: 90 }
@@ -99,41 +102,84 @@ export class CrifParser {
 
   public static async parse(text: string, source: ExtractedReport['source']): Promise<ExtractedReport> {
     const normalizedText = this.normalizeText(text);
-    const reportDateRes = this.extractValue(normalizedText, CRIF_PATTERNS.SUMMARY.REPORT_DATE);
+    
+    // Use Date of Issue as reference date
+    const reportDateRes = this.extractValue(normalizedText, CRIF_PATTERNS.ISSUE_DATE);
     const reportDateStr = reportDateRes.value || new Date().toLocaleDateString('en-IN').replace(/\//g, '-');
 
     const applicant: ApplicantDetails = {
-      name: { value: 'CRIF Applicant', confidence: 50 }, // Dynamic extraction needed for CRIF layout
+      name: this.extractValue(normalizedText, CRIF_PATTERNS.IDENTITY.NAME),
       dob: this.extractValue(normalizedText, CRIF_PATTERNS.IDENTITY.DOB),
       gender: { value: null, confidence: 0 },
       pan: this.extractValue(normalizedText, CRIF_PATTERNS.IDENTITY.PAN),
       mobile: this.extractValue(normalizedText, CRIF_PATTERNS.IDENTITY.MOBILE),
-      email: this.extractValue(normalizedText, CRIF_PATTERNS.IDENTITY.EMAIL),
+      email: { value: null, confidence: 0 },
       address: { value: null, confidence: 0 },
     };
 
     const accounts = this.extractAccounts(normalizedText);
     const enquiries = this.extractEnquiries(normalizedText);
-    const scoreRes = this.extractValue(normalizedText, CRIF_PATTERNS.SUMMARY.SCORE);
     
-    const analysis = calculateAnalysis(accounts, enquiries, reportDateStr, scoreRes.value ? parseInt(scoreRes.value) : null);
+    let scoreVal = this.extractValue(normalizedText, CRIF_PATTERNS.SCORE);
+    if (!scoreVal.value) {
+      scoreVal = this.extractValue(normalizedText, CRIF_PATTERNS.SCORE_FALLBACK);
+    }
     
-    // Confidence calculations
-    analysis.profileCompleteness = 50; // Placeholder for CRIF identity mapping
-    analysis.systemConfidence = 70; // Placeholder for CRIF engine maturity
+    const analysis = calculateAnalysis(accounts, enquiries, reportDateStr, scoreVal.value ? parseInt(scoreVal.value) : null);
+
+    // Profile Completeness
+    let totalFields = 0;
+    let extractedFields = 0;
+    Object.values(applicant).forEach(v => {
+      if (v.value !== null) {
+        totalFields++;
+        if (v.value !== '' && v.value !== 0) extractedFields++;
+      }
+    });
+    totalFields += 2; // Score + Report Date
+    if (scoreVal.value) extractedFields++;
+    if (reportDateRes.value) extractedFields++;
+    
+    analysis.profileCompleteness = Math.round((extractedFields / totalFields) * 100);
+
+    // System Confidence
+    const weights = {
+      identity: 0.20,
+      accounts: 0.20,
+      dpd: 0.20,
+      enquiry: 0.15,
+      summary: 0.15,
+      income: 0.10
+    };
+
+    const identityScore = analysis.profileCompleteness;
+    const accountScore = accounts.length > 0 ? 100 : 0;
+    const dpdScore = accounts.some(a => a.dpdHistory.length > 0) ? 95 : 100;
+    const enquiryScore = enquiries.length > 0 ? 100 : 50;
+    const summaryScore = (scoreVal.value ? 50 : 0) + (reportDateRes.value ? 50 : 0);
+    const incomeScore = analysis.estimatedIncome.confidence === 'High' ? 100 : analysis.estimatedIncome.confidence === 'Medium' ? 75 : 50;
+
+    analysis.systemConfidence = Math.round(
+      (identityScore * weights.identity) +
+      (accountScore * weights.accounts) +
+      (dpdScore * weights.dpd) +
+      (enquiryScore * weights.enquiry) +
+      (summaryScore * weights.summary) +
+      (incomeScore * weights.income)
+    );
 
     const summary: CreditSummary = {
-      score: { value: scoreRes.value ? parseInt(scoreRes.value) : null, confidence: scoreRes.confidence },
+      score: { value: scoreVal.value ? parseInt(scoreVal.value) : null, confidence: scoreVal.confidence },
       reportDate: { value: reportDateStr, confidence: reportDateRes.confidence || 100 },
       totalAccounts: { value: accounts.length, confidence: 100 },
       activeAccounts: { value: analysis.activeLoanCount, confidence: 100 },
       closedAccounts: { value: analysis.closedLoanCount, confidence: 100 },
       writtenOffAccounts: { value: 0, confidence: 100 },
       settledAccounts: { value: 0, confidence: 100 },
-      totalOverdue: { value: this.parseAmount(this.extractValue(normalizedText, CRIF_PATTERNS.SUMMARY.OVERDUE).value), confidence: 90 },
+      totalOverdue: { value: this.parseAmount(this.extractValue(normalizedText, CRIF_PATTERNS.SUMMARY.OVERDUE_ACCOUNTS).value), confidence: 90 },
       zeroBalanceAccounts: { value: 0, confidence: 0 },
-      highCreditAmount: { value: 0, confidence: 0 },
-      currentOutstanding: { value: this.parseAmount(this.extractValue(normalizedText, CRIF_PATTERNS.SUMMARY.CURRENT_BALANCE).value), confidence: 90 },
+      highCreditAmount: { value: this.parseAmount(this.extractValue(normalizedText, CRIF_PATTERNS.SUMMARY.TOTAL_SANCTIONED).value), confidence: 90 },
+      currentOutstanding: { value: this.parseAmount(this.extractValue(normalizedText, CRIF_PATTERNS.SUMMARY.TOTAL_BALANCE).value), confidence: 90 },
       recentAccountDate: { value: null, confidence: 0 },
       oldestAccountDate: { value: null, confidence: 0 }
     };
