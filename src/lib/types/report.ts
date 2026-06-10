@@ -99,7 +99,7 @@ export interface EstimatedIncome {
   methodsUsed: string[];
 }
 
-export type RecommendationStatus = 'Approve' | 'Approve with Conditions' | 'Manual Review' | 'Decline';
+export type RiskAssessmentStatus = 'Low Risk' | 'Moderate Risk' | 'High Risk' | 'Very High Risk';
 export type BureauStrength = 'Very Strong' | 'Strong' | 'Average' | 'Weak' | 'Very Weak';
 
 export interface CreditAnalysis {
@@ -132,10 +132,10 @@ export interface CreditAnalysis {
   repaymentCapacity: RepaymentCapacity;
   profileCompleteness: number;
   systemConfidence: number;
-  // New Underwriting Fields
-  recommendation: {
-    status: RecommendationStatus;
+  riskAssessment: {
+    status: RiskAssessmentStatus;
     reasons: string[];
+    recommendation?: string;
   };
   strengthScore: {
     level: BureauStrength;

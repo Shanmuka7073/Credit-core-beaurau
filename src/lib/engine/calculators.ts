@@ -1,5 +1,5 @@
 
-import { LoanAccount, CreditAnalysis, Enquiry, EstimatedIncome, RepaymentCapacity, RecommendationStatus, BureauStrength } from '../types/report';
+import { LoanAccount, CreditAnalysis, Enquiry, EstimatedIncome, RepaymentCapacity, RiskAssessmentStatus, BureauStrength } from '../types/report';
 
 function parseDate(dateStr: string): Date {
   const [day, month, year] = dateStr.split('-').map(Number);
@@ -287,31 +287,31 @@ export function calculateAnalysis(
   const repaymentCapacity = calculateRepaymentCapacity(accounts, referenceDate);
   const estimatedIncome = calculateEstimatedIncome(repaymentCapacity, accounts, score, vintageMonthsTotal);
 
-  // Recommendation Engine
+  // Risk Assessment Engine
   const reasons: string[] = [];
-  let status: RecommendationStatus = 'Approve';
+  let status: RiskAssessmentStatus = 'Low Risk';
+  let recommendation: string | undefined = undefined;
 
-  if (settlementRisk === 'High') {
-    status = 'Decline';
-    reasons.push('Historical settlement/write-off found');
-  } else if (dpdLast12Months > 30) {
-    status = 'Decline';
-    reasons.push('Significant recent delinquency (>30 DPD)');
-  } else if (totalOverdue > 0) {
-    status = 'Manual Review';
-    reasons.push('Active overdue amounts detected');
-  } else if (enquiryRisk === 'Very High') {
-    status = 'Manual Review';
-    reasons.push('Extreme credit seeking behavior (high enquiry velocity)');
-  } else if (activeAccountPeakDPD > 90) {
-    status = 'Approve with Conditions';
-    reasons.push('Severe historical delinquency on currently active accounts');
-  } else if (score && score < 700) {
-    status = 'Approve with Conditions';
-    reasons.push('Bureau score below benchmark');
+  if (settlementRisk === 'High' || dpdLast12Months > 90) {
+    status = 'Very High Risk';
+    if (settlementRisk === 'High') reasons.push('Historical settlement/write-off found');
+    if (dpdLast12Months > 90) reasons.push(`Severe recent delinquency (${dpdLast12Months} DPD)`);
+    recommendation = 'Manual Review Recommended';
+  } else if (dpdLast12Months > 30 || totalOverdue > 0 || l12Enq > 25) {
+    status = 'High Risk';
+    if (dpdLast12Months > 30) reasons.push(`Recent delinquency (>30 DPD)`);
+    if (totalOverdue > 0) reasons.push('Active overdue amounts detected');
+    if (l12Enq > 25) reasons.push('Extreme enquiry velocity');
+    recommendation = 'Manual Review Recommended';
+  } else if (score && score < 700 || activeAccountPeakDPD > 90 || l12Enq > 15) {
+    status = 'Moderate Risk';
+    if (score && score < 700) reasons.push('Bureau score below benchmark');
+    if (activeAccountPeakDPD > 90) reasons.push('Active account historical peak > 90 DPD');
+    if (l12Enq > 15) reasons.push('High enquiry velocity');
+  } else {
+    status = 'Low Risk';
+    reasons.push('Meets primary risk criteria');
   }
-
-  if (reasons.length === 0) reasons.push('Meets all primary risk criteria');
 
   // Bureau Strength Score
   let strength = 50;
@@ -360,7 +360,7 @@ export function calculateAnalysis(
     repaymentCapacity,
     systemConfidence: 0,
     profileCompleteness: 0,
-    recommendation: { status, reasons },
+    riskAssessment: { status, reasons, recommendation },
     strengthScore: { level, value: Math.round(strength) }
   };
 }
