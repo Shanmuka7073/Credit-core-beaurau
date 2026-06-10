@@ -14,8 +14,16 @@ export class ReportEngine {
 
   private static parseAmount(val: string | null): number {
     if (!val) return 0;
+    // Strip everything except numbers
     const cleaned = val.replace(/[^0-9]/g, '');
     return parseInt(cleaned) || 0;
+  }
+
+  private static normalizeText(text: string): string {
+    return text
+      .replace(/\s+/g, ' ') // Replace multiple spaces/newlines with single space
+      .replace(/[\u2010-\u2015]/g, '-') // Normalize dashes
+      .trim();
   }
 
   private static determineBureau(text: string): ExtractedReport['bureau'] {
@@ -28,11 +36,22 @@ export class ReportEngine {
 
   private static extractAccounts(text: string): LoanAccount[] {
     const accounts: LoanAccount[] = [];
-    const sectionParts = text.split(PATTERNS.ACCOUNTS.SECTION_START);
-    if (sectionParts.length < 2) return [];
     
-    const accountSectionText = sectionParts[1].split(PATTERNS.ACCOUNTS.ENQUIRY_START)[0];
-    const blocks = accountSectionText.split(PATTERNS.ACCOUNTS.BLOCK_START_CIBIL).filter(b => b.trim().length > 30);
+    // 1. Find the bounds of the account section
+    const startMatch = text.match(PATTERNS.ACCOUNTS.SECTION_START);
+    if (!startMatch || startMatch.index === undefined) return [];
+
+    const endMatch = text.slice(startMatch.index).match(PATTERNS.ACCOUNTS.SECTION_END);
+    const accountSectionText = endMatch && endMatch.index !== undefined
+      ? text.slice(startMatch.index, startMatch.index + endMatch.index)
+      : text.slice(startMatch.index);
+
+    // 2. Split into blocks based on repeating field labels
+    // We look for "Member Name" or "Account Type" as markers for a new loan entry
+    const rawBlocks = accountSectionText.split(PATTERNS.ACCOUNTS.BLOCK_DELIMITER);
+    
+    // Filter out very small fragments that aren't real accounts
+    const blocks = rawBlocks.filter(b => b.length > 50);
 
     blocks.forEach(block => {
       const inst = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_INSTITUTION);
@@ -44,10 +63,11 @@ export class ReportEngine {
       const date = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_DATE);
       const dpdMatches = block.match(PATTERNS.ACCOUNTS.DPD_STRING);
 
-      if (inst.value || type.value) {
+      // If we found at least an institution or a type, we consider it an account
+      if (inst.value || type.value || balStr.value) {
         accounts.push({
-          institutionName: { value: inst.value || 'Unknown Institution', confidence: inst.confidence },
-          loanType: { value: type.value || 'General Account', confidence: type.confidence },
+          institutionName: { value: inst.value || 'Bank Member', confidence: inst.confidence || 30 },
+          loanType: { value: type.value || 'Account', confidence: type.confidence || 30 },
           accountNumber: { value: 'MASKED', confidence: 100 },
           ownershipType: { value: 'Individual', confidence: 50 },
           openDate: { value: date.value, confidence: date.confidence },
@@ -65,18 +85,24 @@ export class ReportEngine {
 
   private static extractEnquiries(text: string): Enquiry[] {
     const enquiries: Enquiry[] = [];
-    const parts = text.split(PATTERNS.ACCOUNTS.ENQUIRY_START);
-    if (parts.length < 2) return [];
+    const startMatch = text.match(PATTERNS.ACCOUNTS.SECTION_END);
+    if (!startMatch || startMatch.index === undefined) return [];
 
-    const enquirySection = parts[1];
-    const enquiryLines = enquirySection.split('\n').filter(l => l.match(/\d{2}[-/]\d{2}[-/]\d{4}/));
+    const enquirySection = text.slice(startMatch.index);
+    
+    // Look for patterns like "15-12-2023 BANK_NAME 5,000" or similar tabular formats
+    const lines = enquirySection.split(/\n| {3,}/); // Split by newline or large gaps
 
-    enquiryLines.forEach(line => {
-      const dateMatch = line.match(/\d{2}[-/]\d{2}[-/]\d{4}/);
+    lines.forEach(line => {
+      const dateMatch = line.match(/\b\d{2}[-/]\d{2}[-/]\d{4}\b/);
       const amountMatch = line.match(/[\d,]{3,}/);
+      
       if (dateMatch) {
         enquiries.push({
-          institutionName: { value: line.replace(dateMatch[0], '').replace(amountMatch ? amountMatch[0] : '', '').trim().substring(0, 30) || 'Bank Member', confidence: 40 },
+          institutionName: { 
+            value: line.replace(dateMatch[0], '').replace(amountMatch ? amountMatch[0] : '', '').trim().substring(0, 40) || 'Bank', 
+            confidence: 40 
+          },
           date: { value: dateMatch[0], confidence: 95 },
           amount: { value: amountMatch ? this.parseAmount(amountMatch[0]) : 0, confidence: amountMatch ? 80 : 0 },
           purpose: { value: 'Credit Inquiry', confidence: 20 }
@@ -88,22 +114,22 @@ export class ReportEngine {
   }
 
   public static async processText(text: string, source: ExtractedReport['source']): Promise<ExtractedReport> {
-    const bureau = this.determineBureau(text);
+    const normalizedText = this.normalizeText(text);
+    const bureau = this.determineBureau(normalizedText);
     
     const applicant: ApplicantDetails = {
-      name: this.extractValue(text, PATTERNS.IDENTITY.NAME),
-      dob: this.extractValue(text, PATTERNS.IDENTITY.DOB),
-      pan: this.extractValue(text, PATTERNS.IDENTITY.PAN),
-      mobile: this.extractValue(text, PATTERNS.IDENTITY.MOBILE),
-      address: this.extractValue(text, PATTERNS.IDENTITY.ADDRESS),
+      name: this.extractValue(normalizedText, PATTERNS.IDENTITY.NAME),
+      dob: this.extractValue(normalizedText, PATTERNS.IDENTITY.DOB),
+      pan: this.extractValue(normalizedText, PATTERNS.IDENTITY.PAN),
+      mobile: this.extractValue(normalizedText, PATTERNS.IDENTITY.MOBILE),
+      address: this.extractValue(normalizedText, PATTERNS.IDENTITY.ADDRESS),
     };
 
-    const accounts = this.extractAccounts(text);
-    const enquiries = this.extractEnquiries(text);
+    const accounts = this.extractAccounts(normalizedText);
+    const enquiries = this.extractEnquiries(normalizedText);
 
-    const scoreRes = this.extractValue(text, PATTERNS.SUMMARY.SCORE);
+    const scoreRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.SCORE);
     
-    // Calculate status counts based on REAL accounts
     const active = accounts.filter(a => a.accountStatus.value.toLowerCase().includes('active') || a.accountStatus.value.toLowerCase().includes('open')).length;
     const closed = accounts.filter(a => a.accountStatus.value.toLowerCase().includes('closed')).length;
     const settled = accounts.filter(a => a.accountStatus.value.toLowerCase().includes('settled')).length;
@@ -111,7 +137,7 @@ export class ReportEngine {
 
     const summary: CreditSummary = {
       score: { value: parseInt(scoreRes.value) || null, confidence: scoreRes.confidence },
-      reportDate: { value: this.extractValue(text, PATTERNS.SUMMARY.REPORT_DATE).value, confidence: 95 },
+      reportDate: { value: this.extractValue(normalizedText, PATTERNS.SUMMARY.REPORT_DATE).value, confidence: 95 },
       totalAccounts: { value: accounts.length, confidence: 100 },
       activeAccounts: { value: active, confidence: 100 },
       closedAccounts: { value: closed, confidence: 100 },
