@@ -33,9 +33,26 @@ export class CrifParser {
     const blocks = text.split(CRIF_PATTERNS.ACCOUNTS.BLOCK_SPLITTER);
     audit.push(`Total potential blocks found: ${blocks.length - 1}`);
 
+    const summaryIndicators = [
+      'Number of Accounts',
+      'Active Accounts',
+      'Overdue Accounts',
+      'Secured Accounts',
+      'Unsecured Accounts',
+      'Total Current Balance',
+      'Total Sanctioned Amount',
+      'Total Disbursed Amount'
+    ];
+
     for (let i = 1; i < blocks.length; i++) {
       const block = blocks[i];
       
+      const isSummaryBlock = summaryIndicators.some(indicator => block.includes(indicator));
+      if (isSummaryBlock) {
+        audit.push(`Block ${i} skipped: Detected as Summary Table.`);
+        continue;
+      }
+
       const type = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_TYPE);
       const ownership = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_OWNERSHIP);
       const disbursedDate = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_DISBURSED_DATE);
@@ -55,7 +72,6 @@ export class CrifParser {
         CRIF_PATTERNS.ACCOUNTS.DPD_CAPTURE.lastIndex = 0;
         while ((dpdMatch = CRIF_PATTERNS.ACCOUNTS.DPD_CAPTURE.exec(dpdSection)) !== null) {
           let dpdVal = dpdMatch[1];
-          // Map Standard/Safe codes to 000 for analysis consistency
           if (dpdVal === 'STD') dpdVal = '000';
           
           dpdHistory.push({
@@ -66,8 +82,13 @@ export class CrifParser {
         }
       }
 
-      // Validation: Block must contain enough markers to be a real tradeline
-      const markers = [type.value, balance.value, disbursedDate.value, dpdHistory.length > 0].filter(Boolean).length;
+      const markers = [
+        type.value, 
+        balance.value, 
+        disbursedDate.value, 
+        dpdHistory.length > 0, 
+        emi.value > 0
+      ].filter(Boolean).length;
       
       if (markers >= 2) {
         accounts.push({
@@ -89,6 +110,8 @@ export class CrifParser {
           accountStatus: { value: status.value || (closed.value ? 'Closed' : 'Active'), confidence: 50 },
           dpdHistory
         });
+      } else {
+        audit.push(`Block ${i} rejected: Insufficient markers (${markers}/2).`);
       }
     }
 
@@ -103,17 +126,53 @@ export class CrifParser {
 
   private static extractEnquiries(text: string): Enquiry[] {
     const enquiries: Enquiry[] = [];
+    
+    // 1. Isolate the Enquiry Section specifically to avoid Variation sections
+    const sectionRegex = /(?:ENQUIRY|INQUIRY)\s+DETAILS([\s\S]*?)(?:END\s+OF\s+REPORT|GLOSSARY|APPENDIX|Disclaimer|$)/i;
+    const sectionMatch = text.match(sectionRegex);
+    if (!sectionMatch) return [];
+
+    const enquiryText = sectionMatch[1];
+    
+    // 2. Filter out internal variation headers if they somehow slipped into the slice
+    const variationsHeaderRegex = /(?:NAME|ADDRESS|ID|PHONE|DOB|EMAIL|EMPLOYMENT)\s+VARIATION/i;
+    const cleanEnquiryText = enquiryText.split(variationsHeaderRegex)[0];
+
     let match;
+    let potentialVariationsCount = 0;
     CRIF_PATTERNS.ENQUIRIES.ROW.lastIndex = 0;
-    while ((match = CRIF_PATTERNS.ENQUIRIES.ROW.exec(text)) !== null) {
+
+    while ((match = CRIF_PATTERNS.ENQUIRIES.ROW.exec(cleanEnquiryText)) !== null) {
+      const dateStr = match[1];
+      const purpose = match[2].trim();
+      const amount = match[3];
+
+      // Validation: Purpose must not look like a Variation section header or row
+      const isVariationRow = /VARIATION|REPORTED|NAME|ADDRESS|PHONE|DATE\s+OF|ID\s+DETAILS/i.test(purpose);
+      if (isVariationRow) {
+        potentialVariationsCount++;
+        continue;
+      }
+
       enquiries.push({
         institutionName: { value: 'Financial Institution', confidence: 60 },
-        date: { value: match[1], confidence: 95 },
-        purpose: { value: match[2].trim(), confidence: 90 },
-        amount: { value: this.parseAmount(match[3]), confidence: 90 }
+        date: { value: dateStr, confidence: 95 },
+        purpose: { value: purpose, confidence: 90 },
+        amount: { value: this.parseAmount(amount), confidence: 90 }
       });
     }
-    return enquiries;
+
+    // Failsafe: If more than 50% of matches were likely noise/variations, abort
+    if (potentialVariationsCount > enquiries.length && enquiries.length > 0) {
+      console.warn(`CRIF enquiry extraction failed: variation section noise detected (${potentialVariationsCount} variations vs ${enquiries.length} enquiries).`);
+      return [];
+    }
+
+    return enquiries.sort((a, b) => {
+      const dateA = a.date.value.split('-').reverse().join('-');
+      const dateB = b.date.value.split('-').reverse().join('-');
+      return dateB.localeCompare(dateA);
+    });
   }
 
   public static async parse(text: string, source: ExtractedReport['source']): Promise<ExtractedReport> {
@@ -157,7 +216,7 @@ export class CrifParser {
     
     analysis.profileCompleteness = Math.round((extractedFields / totalFields) * 100);
 
-    // System Confidence
+    // System Confidence (Weighted)
     const weights = {
       identity: 0.20,
       accounts: 0.20,
