@@ -115,11 +115,11 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           <div className="mt-4 space-y-2">
             <div className="flex justify-between items-end">
               <div>
-                <p className="text-[8px] uppercase font-bold text-muted-foreground">Historical Max</p>
+                <p className="text-[8px] uppercase font-bold text-muted-foreground">Historical Peak</p>
                 <div className="text-2xl font-headline font-bold">{report.analysis.maxDpd}</div>
               </div>
               <div className="text-right">
-                <p className="text-[8px] uppercase font-bold text-muted-foreground">Last 12 Months</p>
+                <p className="text-[8px] uppercase font-bold text-muted-foreground">Recent (12M)</p>
                 <div className={cn("text-2xl font-headline font-bold", report.analysis.dpdLast12Months > 30 ? "text-destructive" : "text-foreground")}>
                   {report.analysis.dpdLast12Months}
                 </div>
@@ -272,7 +272,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                         <p className="text-[9px] text-muted-foreground">{acc.interestRate.value ? `${acc.interestRate.value}%` : 'No Rate'}</p>
                       </TableCell>
                       <TableCell className="text-center">
-                        {/* Status calculation should align with calculator rules */}
                         <Badge variant={acc.closedDate.value || acc.currentBalance.value <= 0 ? 'secondary' : 'outline'} className="text-[9px] px-2 py-0">
                           {acc.closedDate.value || acc.currentBalance.value <= 0 ? 'CLOSED' : 'ACTIVE'}
                         </Badge>
@@ -361,9 +360,9 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                  </h3>
                  <div className="space-y-3">
                     <div className="flex justify-between items-center p-3 rounded-lg bg-muted/20">
-                      <span className="text-xs font-bold uppercase tracking-wider">DPD Last 12M (Peak)</span>
-                      <Badge variant={report.analysis.dpdLast12Months === 0 ? 'outline' : 'destructive'} className="text-[10px]">
-                        {report.analysis.dpdLast12Months} DPD
+                      <span className="text-xs font-bold uppercase tracking-wider">DPD Peak (Historical)</span>
+                      <Badge variant={report.analysis.maxDpd === 0 ? 'outline' : 'destructive'} className="text-[10px]">
+                        {report.analysis.maxDpd} DPD
                       </Badge>
                     </div>
                     {[

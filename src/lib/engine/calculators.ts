@@ -80,18 +80,17 @@ export function calculateAnalysis(
       }
     } else if (isClosed) {
       closedLoanCount++;
-      // We still include sanctioned amounts for closed loans in the summary pool
       totalSanctioned += sanction;
     }
 
     // DPD Analysis
     acc.dpdHistory.forEach(record => {
       // Ignore 'XXX' and non-numeric strings
-      if (record.dpd === 'XXX') return;
+      if (record.dpd === 'XXX' || !record.dpd) return;
       
       const val = parseInt(record.dpd);
       if (!isNaN(val)) {
-        // Historical Max Calculation
+        // Historical Peak Calculation
         if (val > maxDpd) maxDpd = val;
         
         // Last 12 Months Calculation (relative to reportDate)
@@ -122,7 +121,7 @@ export function calculateAnalysis(
     ? Math.floor(getDiffDays(referenceDate, oldestDate) / 30) 
     : 0;
 
-  // Enquiry Analysis (relative to report date)
+  // Enquiry Analysis
   const enquiryBuckets = {
     total: enquiries.length,
     last1Month: 0,
@@ -162,11 +161,10 @@ export function calculateAnalysis(
     else enquiryBuckets.typeCounts.other++;
   });
 
-  // Risk Logic
   const l12Enq = enquiryBuckets.last12Months;
-  const enquiryRisk = l12Enq > 25 ? 'Very High' : l12Enq > 15 ? 'High' : l12Enq > 5 ? 'Medium' : 'Low';
+  const enquiryRisk = l12Enq > 25 ? 'High' : l12Enq > 15 ? 'Medium' : l12Enq > 5 ? 'Low' : 'Low';
   
-  const dpdRisk = dpdLast12Months >= 90 ? 'Very High' : dpdLast12Months >= 31 ? 'High' : dpdLast12Months > 0 ? 'Medium' : 'Low';
+  const dpdRisk = dpdLast12Months >= 90 ? 'High' : dpdLast12Months >= 31 ? 'Medium' : dpdLast12Months > 0 ? 'Low' : 'Low';
 
   return {
     foir: monthlyIncome > 0 ? (totalEmi / monthlyIncome) * 100 : 0,
