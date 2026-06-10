@@ -73,7 +73,7 @@ export class CibilParser {
           accountNumber: { value: 'MASKED', confidence: 100 },
           ownershipType: { value: ownership.value || 'Individual', confidence: ownership.confidence || 50 },
           openDate: { value: opened.value, confidence: opened.confidence },
-          lastPaymentDate: { value: lastPay.value, confidence: lastPay.confidence },
+          lastPaymentDate: { value: null, confidence: 0 },
           closedDate: { value: closed.value, confidence: closed.confidence },
           reportedDate: { value: reported.value, confidence: reported.confidence },
           currentBalance: { value: this.parseAmount(balStr.value), confidence: balStr.confidence },
@@ -168,6 +168,40 @@ export class CibilParser {
       (summaryScore * weights.summary) +
       (incomeScore * weights.income)
     );
+
+    // Populate confidenceBreakdown for CIBIL
+    analysis.confidenceBreakdown = {
+      identity: { 
+        score: identityScore * weights.identity, 
+        max: 20, 
+        reason: identityScore === 100 ? "Full identity profile recovered." : `Profile completeness is ${identityScore}%.` 
+      },
+      accounts: { 
+        score: accountScore * weights.accounts, 
+        max: 20, 
+        reason: accountScore === 100 ? "Tradeline details extracted." : "No accounts found in report." 
+      },
+      paymentHistory: { 
+        score: dpdScore * weights.dpd, 
+        max: 20, 
+        reason: dpdScore >= 95 ? "Payment history blocks identified." : "Limited payment history found." 
+      },
+      enquiry: { 
+        score: enquiryScore * weights.enquiry, 
+        max: 15, 
+        reason: enquiryScore === 100 ? "Enquiry section identified." : "No enquiries found or section missing." 
+      },
+      summary: { 
+        score: summaryScore * weights.summary, 
+        max: 15, 
+        reason: summaryScore === 100 ? "Critical summary anchors recovered." : "Partial summary extraction." 
+      },
+      income: { 
+        score: incomeScore * weights.income, 
+        max: 10, 
+        reason: `Income confidence rated as ${analysis.estimatedIncome.confidence}.` 
+      }
+    };
 
     const summary: CreditSummary = {
       score: { value: scoreRes.value ? parseInt(scoreRes.value) : null, confidence: scoreRes.confidence },
