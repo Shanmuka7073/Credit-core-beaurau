@@ -40,12 +40,35 @@ export class CrifParser {
     CRIF_PATTERNS.ACCOUNTS.BLOCK_SPLITTER.lastIndex = 0;
     let match;
     let blockCount = 0;
+    let summaryBlocksCount = 0;
+    let validAccountsCount = 0;
 
     while ((match = CRIF_PATTERNS.ACCOUNTS.BLOCK_SPLITTER.exec(sectionContent)) !== null) {
       const block = match[0];
       blockCount++;
-      audit.push(`--- ACCOUNT BLOCK ${blockCount} ---`);
       
+      // 1. Check for Summary Block (Ignore blocks that are just aggregates)
+      const summaryIndicators = [
+        "Number of Accounts",
+        "Active Accounts",
+        "Overdue Accounts",
+        "Secured Accounts",
+        "UnSecured Accounts",
+        "Total Current Balance",
+        "Total Sanctioned Amount",
+        "Total Disbursed Amount"
+      ];
+
+      const isSummary = summaryIndicators.some(indicator => 
+        new RegExp(indicator.replace(/\s+/g, '\\s+'), 'i').test(block)
+      );
+
+      if (isSummary) {
+        summaryBlocksCount++;
+        audit.push(`Block ${blockCount} identified as SUMMARY - skipping.`);
+        continue;
+      }
+
       const inst = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_INSTITUTION);
       const type = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_TYPE);
       const status = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_STATUS);
@@ -73,7 +96,16 @@ export class CrifParser {
         }
       }
 
-      if (inst.value || type.value || balStr.value) {
+      // 2. Validate Account Record (Must contain at least TWO key tradeline indicators)
+      let indicatorsCount = 0;
+      if (opened.value) indicatorsCount++;
+      if (type.value) indicatorsCount++;
+      if (balStr.value && this.parseAmount(balStr.value) > 0) indicatorsCount++;
+      if (sanctioned.value && this.parseAmount(sanctioned.value) > 0) indicatorsCount++;
+      if (status.value) indicatorsCount++;
+      if (dpdHistory.length > 0) indicatorsCount++;
+
+      if (indicatorsCount >= 2 && (inst.value || type.value)) {
         accounts.push({
           institutionName: { value: inst.value || 'Institution', confidence: inst.confidence || 40 },
           loanType: { value: type.value || 'Account', confidence: type.confidence || 50 },
@@ -93,14 +125,17 @@ export class CrifParser {
           accountStatus: { value: status.value || 'Active', confidence: status.confidence },
           dpdHistory
         });
-        audit.push(`Successfully parsed: ${inst.value || 'Unknown'} - ${type.value || 'Unknown'}`);
+        validAccountsCount++;
+        audit.push(`Block ${blockCount}: VALID TRADELINE extracted (${inst.value || 'Unknown'}).`);
       } else {
-        audit.push(`Block ignored: Insufficient identifiers found.`);
+        audit.push(`Block ${blockCount} discarded: Insufficient tradeline indicators (${indicatorsCount}).`);
       }
     }
     
-    audit.push(`Total account blocks found: ${blockCount}`);
-    audit.push(`Total accounts successfully extracted: ${accounts.length}`);
+    audit.push(`--- CRIF EXTRACTION SUMMARY ---`);
+    audit.push(`Summary Blocks Found (and ignored): ${summaryBlocksCount}`);
+    audit.push(`Valid Tradelines Extracted: ${validAccountsCount}`);
+    audit.push(`Total Blocks Scanned: ${blockCount}`);
     
     return { accounts, audit };
   }

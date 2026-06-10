@@ -153,7 +153,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           <XCircle className="h-4 w-4" />
           <AlertTitle>Insufficient Account Extraction</AlertTitle>
           <AlertDescription>
-            The engine failed to extract any loan accounts from this report. This may be due to a non-standard CRIF layout or poor OCR quality. Check the <strong>Audit Log</strong> tab for detailed extraction debug information.
+            The engine failed to extract any valid tradelines from this report. This usually happens when the "Account Details" section is non-standard or missing. Check the <strong>Audit Log</strong> tab for detailed extraction debug information.
           </AlertDescription>
         </Alert>
       )}
