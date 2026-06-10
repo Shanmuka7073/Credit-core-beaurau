@@ -194,9 +194,9 @@ export function calculateAnalysis(
     }
     totalSanctioned += sanction;
 
+    // STRICT DPD SCANNING: Only numeric, and relative to reportDate window
     acc.dpdHistory.forEach(record => {
       const val = parseInt(record.dpd);
-      // ONLY NUMERIC VALUES ARE VALID DPD
       if (!isNaN(val)) {
         if (val > maxDpd) maxDpd = val;
         
@@ -205,8 +205,9 @@ export function calculateAnalysis(
         const fullYear = y < 50 ? 2000 + y : 1900 + y;
         const recordDate = new Date(fullYear, m - 1, 1);
         
-        // Window check relative to reportDate
+        // Window check: months between reportDate and recordDate
         const diffMonths = (referenceDate.getFullYear() - recordDate.getFullYear()) * 12 + (referenceDate.getMonth() - recordDate.getMonth());
+        
         if (diffMonths >= 0 && diffMonths <= 12) {
           if (val > dpdLast12Months) dpdLast12Months = val;
         }
@@ -255,7 +256,7 @@ export function calculateAnalysis(
     else enquiryBuckets.typeCounts.other++;
   });
 
-  // HISTORICAL SEVERITY
+  // HISTORICAL RISK
   let historicalRisk = 'Clean';
   if (maxDpd > 360) historicalRisk = 'Critical';
   else if (maxDpd > 180) historicalRisk = 'Severe';

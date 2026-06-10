@@ -32,7 +32,8 @@ export class ReportEngine {
 
   private static extractAccounts(text: string): LoanAccount[] {
     const accounts: LoanAccount[] = [];
-    const accountBlockRegex = /ACCOUNT DATES AMOUNTS STATUS([\s\S]*?)(?=ACCOUNT DATES AMOUNTS STATUS|ENQUIRIES:|END OF REPORT)/gi;
+    // Strict non-greedy block splitter
+    const accountBlockRegex = /ACCOUNT DATES AMOUNTS STATUS([\s\S]*?)(?=ACCOUNT DATES AMOUNTS STATUS|ENQUIRIES:|END OF REPORT|PAGE \d+|$)/gi;
     let match;
     
     while ((match = accountBlockRegex.exec(text)) !== null) {
@@ -55,17 +56,27 @@ export class ReportEngine {
       const freq = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_PMT_FREQ);
 
       const dpdHistory: DpdRecord[] = [];
-      // STRICT EXTRACTION: Only within the DPD history section of the account block
-      const dpdSectionMatch = block.match(/DAYS PAST DUE\/ASSET CLASSIFICATION\s*(.*?)\s*(?=ADDRESS|ACCOUNT|$)/i);
+      // CRITICAL: Isolate only the DPD section to prevent capturing Control Numbers or other footer/header noise
+      const dpdSectionMatch = block.match(/DAYS PAST DUE\/ASSET CLASSIFICATION\s+([\s\S]*?)(?=ADDRESS|ACCOUNT|ENQUIRIES|PAGE|$)/i);
+      
       if (dpdSectionMatch) {
         const dpdSection = dpdSectionMatch[1];
-        // Regex for numeric DPDs and known asset classes. Only numeric will be used in calculations.
-        const dpdRegex = /((?:\d{3}|XXX|STD|SMA|SUB|LSS|DBT))\s*(\d{2}-\d{2})/g;
+        // Regex strictly requires [Value] [Month-Year]
+        const dpdRegex = /((?:\d{3}|XXX|STD|SMA|SUB|LSS|DBT))\s+(\d{2}-\d{2})/g;
         let dpdMatch;
         while ((dpdMatch = dpdRegex.exec(dpdSection)) !== null) {
           const val = dpdMatch[1];
-          // We capture it, but the calculator filters it.
-          dpdHistory.push({ dpd: val, month: dpdMatch[2] });
+          const month = dpdMatch[2];
+          
+          // Validation: Check if month part is valid (01-12)
+          const monthPart = parseInt(month.split('-')[0]);
+          if (monthPart >= 1 && monthPart <= 12) {
+            dpdHistory.push({ 
+              dpd: val, 
+              month: month,
+              sourceAccount: type.value || 'Unknown' 
+            });
+          }
         }
       }
 
@@ -96,7 +107,6 @@ export class ReportEngine {
 
   private static extractEnquiries(text: string): Enquiry[] {
     const enquiries: Enquiry[] = [];
-    // Strict table row extraction
     const rowRegex = /([A-Z0-9\s&.,\-]{3,50})\s+(\d{2}-\d{2}-\d{4})\s+([A-Z \-]+)\s+([\d,]+|-)/gi;
     let match;
     while ((match = rowRegex.exec(text)) !== null) {
@@ -139,16 +149,19 @@ export class ReportEngine {
     // Calculate system accuracy (Confidence Metric)
     let totalFields = 0;
     let extractedFields = 0;
-    const checkObj = (obj: any) => {
-      Object.values(obj).forEach((v: any) => {
-        if (v && typeof v === 'object' && 'confidence' in v) {
-          totalFields++;
-          if (v.value !== null && v.value !== '') extractedFields++;
-        }
-      });
+    const checkValue = (v: any) => {
+      if (v && typeof v === 'object' && 'confidence' in v) {
+        totalFields++;
+        if (v.value !== null && v.value !== '' && v.value !== 0) extractedFields++;
+      }
     };
-    checkObj(applicant);
-    checkObj(scoreRes);
+    
+    // Audit applicant fields
+    Object.values(applicant).forEach(checkValue);
+    // Audit summary fields
+    checkValue(scoreRes);
+    checkValue(reportDateRes);
+    
     analysis.systemConfidence = totalFields > 0 ? Math.round((extractedFields / totalFields) * 100) : 0;
 
     const summary: CreditSummary = {

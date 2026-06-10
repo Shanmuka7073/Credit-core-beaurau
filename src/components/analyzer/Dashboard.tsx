@@ -408,8 +408,22 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
             <div className="flex items-center gap-2 mb-4 text-xs font-bold text-muted-foreground uppercase tracking-widest">
               <Code className="w-4 h-4" /> Extraction Audit Log
             </div>
-            <div className="bg-muted/50 p-6 rounded-lg font-mono text-[10px] whitespace-pre-wrap leading-relaxed max-h-[500px] overflow-auto border border-border">
-              {report.rawText || "No text could be extracted."}
+            
+            <div className="space-y-4">
+              <div className="p-4 rounded-lg bg-muted/20 border text-xs">
+                <p className="font-bold mb-2">Extracted DPD Records (Numeric Only):</p>
+                <div className="flex flex-wrap gap-2">
+                  {report.accounts.flatMap(a => a.dpdHistory).filter(d => !isNaN(parseInt(d.dpd))).map((d, i) => (
+                    <div key={i} className="px-2 py-1 bg-background border rounded font-mono">
+                      {d.dpd} ({d.month}) - {d.sourceAccount}
+                    </div>
+                  ))}
+                </div>
+              </div>
+              
+              <div className="bg-muted/50 p-6 rounded-lg font-mono text-[10px] whitespace-pre-wrap leading-relaxed max-h-[500px] overflow-auto border border-border">
+                {report.rawText || "No text could be extracted."}
+              </div>
             </div>
           </Card>
         </TabsContent>
