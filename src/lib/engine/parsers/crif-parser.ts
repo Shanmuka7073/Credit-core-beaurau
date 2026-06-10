@@ -96,17 +96,15 @@ export class CrifParser {
     const enquiries: Enquiry[] = [];
     const audit: string[] = [];
     
-    // CRIF header for enquiries table - whitespace flexible
     const headerPattern = /Inquiries\s*\(\s*past\s*24\s*months\s*\)/i;
     const headerMatch = text.match(headerPattern);
     
     if (!headerMatch) {
-      audit.push("CRIF Enquiry Section Header NOT Found.");
+      audit.push("Enquiry Section Not Found");
       return { enquiries: [], audit };
     }
 
     const blockStart = headerMatch.index! + headerMatch[0].length;
-    // Section boundaries
     const reportEndIdx = text.indexOf("-END OF REPORT-");
     const appendixIdx = text.indexOf("Appendix");
     const blockEnd = Math.min(
@@ -118,24 +116,20 @@ export class CrifParser {
     const enquiryBlock = text.substring(blockStart, blockEnd);
     audit.push(`Enquiry block isolated (length: ${enquiryBlock.length} chars)`);
 
-    // Tokenize block and find dates
     const tokens = enquiryBlock.split(/\s+/).filter(t => t.length > 0);
     const datePattern = /\d{2}-\d{2}-\d{4}/;
 
     for (let i = 0; i < tokens.length; i++) {
         if (datePattern.test(tokens[i])) {
             const dateStr = tokens[i];
-            // Grantor usually 1-2 tokens before date
             const institution = tokens[i-2] && tokens[i-1] ? `${tokens[i-2]} ${tokens[i-1]}` : (tokens[i-1] || 'Institution');
             
-            // Look ahead for amount/purpose
             let j = i + 1;
             let purposeParts = [];
             let amount = 0;
             while (j < tokens.length) {
                 const next = tokens[j];
-                if (datePattern.test(next)) break; // Found next date, stop looking for current purpose
-                // Amounts are usually numbers without dashes
+                if (datePattern.test(next)) break;
                 if (next.match(/^\d+$/) && next.length < 9) {
                     amount = parseInt(next);
                     break;
@@ -145,8 +139,6 @@ export class CrifParser {
             }
             
             const purpose = purposeParts.join(' ');
-            
-            // Clean up: ignore noise tokens like variations
             const isVariation = /NAME|ADDRESS|DOB|ID|VARIATION/i.test(purpose);
             const isMonth = /JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC/.test(purpose);
 
@@ -182,7 +174,6 @@ export class CrifParser {
       address: this.extractValue(normalizedText, CRIF_PATTERNS.IDENTITY.ADDRESS),
     };
 
-    // Audit identity fields
     if (applicant.mobile.value) identityAudit.push("Mobile Extracted: YES"); else identityAudit.push("Mobile Extracted: NO (Identity Extraction Failure)");
     if (applicant.address.value) identityAudit.push("Address Extracted: YES"); else identityAudit.push("Address Extracted: NO (Identity Extraction Failure)");
     if (applicant.gender.value) identityAudit.push("Gender Extracted: YES"); else identityAudit.push("Gender Extracted: NO (Identity Extraction Failure)");
@@ -196,7 +187,6 @@ export class CrifParser {
       scoreVal = this.extractValue(normalizedText, CRIF_PATTERNS.SCORE_FALLBACK);
     }
     
-    // New CRIF Income Imputation Logic
     let imputedIncome: { min: number, max: number } | null = null;
     const imputationAudit: string[] = [];
     const imputationMatch = text.match(/INCOME\s+IMPUTATION[\s\S]*?Remarks:\s*([\d,]+)\s*-\s*([\d,]+)/i);
@@ -219,61 +209,90 @@ export class CrifParser {
         imputedIncome
     );
 
-    // Profile Completeness: (Fields Found / 7 Total Expected Fields for CRIF)
-    // Fields: Name, DOB, PAN, Mobile, Address, ReportDate, Score
-    let totalFields = 7;
-    let extractedFields = 0;
-    if (applicant.name.value) extractedFields++;
-    if (applicant.dob.value) extractedFields++;
-    if (applicant.pan.value) extractedFields++;
-    if (applicant.mobile.value) extractedFields++;
-    if (applicant.address.value) extractedFields++;
-    if (reportDateRes.value) extractedFields++;
-    if (scoreVal.value) extractedFields++;
-    
-    analysis.profileCompleteness = Math.round((extractedFields / totalFields) * 100);
+    // Profile Completeness (CRIF 7-field)
+    let totalCrifFields = 7;
+    let extractedCrifFields = 0;
+    if (applicant.name.value) extractedCrifFields++;
+    if (applicant.dob.value) extractedCrifFields++;
+    if (applicant.pan.value) extractedCrifFields++;
+    if (applicant.mobile.value) extractedCrifFields++;
+    if (applicant.address.value) extractedCrifFields++;
+    if (reportDateRes.value) extractedCrifFields++;
+    if (scoreVal.value) extractedCrifFields++;
+    analysis.profileCompleteness = Math.round((extractedCrifFields / totalCrifFields) * 100);
 
-    // System Confidence: Weighted average of sectional reliability
-    const confAudit: string[] = ["=== SYSTEM CONFIDENCE CALCULATION ==="];
+    // Detailed System Confidence Audit
+    const systemAudit: string[] = ["=== SYSTEM CONFIDENCE AUDIT ==="];
     let sysConf = 0;
-    
-    const idConf = analysis.profileCompleteness;
-    sysConf += idConf * 0.20;
-    confAudit.push(`1. Identity (20% wt): ${idConf}% completeness contributes ${(idConf * 0.20).toFixed(1)}%`);
 
+    // 1. Identity (20%)
+    const idPoints = (analysis.profileCompleteness / 100) * 20;
+    sysConf += idPoints;
+    systemAudit.push(`Identity (20%): Score awarded: ${idPoints.toFixed(1)}/20`);
+    if (analysis.profileCompleteness < 100) {
+      systemAudit.push(` - Reason: Profile completeness is ${analysis.profileCompleteness}%. Missing source identity fields in report.`);
+    }
+
+    // 2. Accounts (20%)
     const summaryCount = parseInt(this.extractValue(normalizedText, CRIF_PATTERNS.SUMMARY.TOTAL_ACCOUNTS).value) || accounts.length;
-    const accConf = Math.abs(accounts.length - summaryCount) < 5 ? 100 : 50;
-    sysConf += accConf * 0.20;
-    confAudit.push(`2. Accounts (20% wt): Parsed ${accounts.length} vs Summary ${summaryCount}. Reliability: ${accConf}% contributes ${(accConf * 0.20).toFixed(1)}%`);
+    const accPoints = Math.abs(accounts.length - summaryCount) <= 2 ? 20 : accounts.length > 0 ? 10 : 0;
+    sysConf += accPoints;
+    systemAudit.push(`Accounts (20%): Score awarded: ${accPoints}/20`);
+    if (accPoints === 10) {
+      systemAudit.push(` - Reason: Extraction partial. Parsed ${accounts.length} accounts while summary reported ${summaryCount}. Possible non-standard block layout.`);
+    } else if (accPoints === 0) {
+      systemAudit.push(` - Reason: Extraction failure. Primary Account Summary present but 0 detail blocks could be parsed.`);
+    }
 
-    const dpdConf = accounts.some(a => a.dpdHistory.length > 0) ? 100 : 0;
-    sysConf += dpdConf * 0.20;
-    confAudit.push(`3. DPD (20% wt): Payment History presence: ${dpdConf === 100 ? 'YES' : 'NO'}. Reliability: ${dpdConf}% contributes ${(dpdConf * 0.20).toFixed(1)}%`);
+    // 3. Payment History (20%)
+    const dpdHistoryFound = accounts.some(a => a.dpdHistory.length > 0);
+    const dpdPoints = dpdHistoryFound ? 20 : 0;
+    sysConf += dpdPoints;
+    systemAudit.push(`Payment History (20%): Score awarded: ${dpdPoints}/20`);
+    if (!dpdHistoryFound) {
+      systemAudit.push(` - Reason: Extraction failure or report limitation. Days Past Due history blocks not recovered from tradeline details.`);
+    }
 
-    const enqConf = enquiries.length > 0 ? 100 : 50;
-    sysConf += enqConf * 0.15;
-    confAudit.push(`4. Enquiry (15% wt): Block extraction success: ${enquiries.length > 0 ? 'YES' : 'PARTIAL'}. Reliability: ${enqConf}% contributes ${(enqConf * 0.15).toFixed(1)}%`);
+    // 4. Enquiry Section (15%)
+    const enqBlockFound = !enquiryAudit.includes("Enquiry Section Not Found");
+    const enqPoints = enqBlockFound ? 15 : 0;
+    sysConf += enqPoints;
+    systemAudit.push(`Enquiry Section (15%): Score awarded: ${enqPoints}/15`);
+    if (!enqBlockFound) {
+      systemAudit.push(` - Reason: Report limitation. Dedicated "Inquiries (past 24 months)" header not found in document.`);
+    }
 
-    const summConf = (scoreVal.value ? 50 : 0) + (reportDateRes.value ? 50 : 0);
-    sysConf += summConf * 0.15;
-    confAudit.push(`5. Summary (15% wt): Date/Score anchors found: ${summConf}%. Reliability: ${summConf}% contributes ${(summConf * 0.15).toFixed(1)}%`);
+    // 5. Summary Anchors (15%)
+    const scoreFound = !!scoreVal.value;
+    const dateFound = !!reportDateRes.value;
+    const anchorPoints = (scoreFound ? 7.5 : 0) + (dateFound ? 7.5 : 0);
+    sysConf += anchorPoints;
+    systemAudit.push(`Summary Anchors (15%): Score awarded: ${anchorPoints}/15`);
+    if (anchorPoints < 15) {
+      systemAudit.push(` - Reason: Extraction failure. Score found: ${scoreFound ? 'YES' : 'NO'}, Date found: ${dateFound ? 'YES' : 'NO'}. Check anchor regex.`);
+    }
 
-    const incConf = imputedIncome ? 100 : 50;
-    sysConf += incConf * 0.10;
-    confAudit.push(`6. Income (10% wt): Imputation found: ${incConf}%. Reliability: ${incConf}% contributes ${(incConf * 0.10).toFixed(1)}%`);
+    // 6. Income Logic (10%)
+    const incLogicPoints = imputedIncome ? 10 : 5;
+    sysConf += incLogicPoints;
+    systemAudit.push(`Income Logic (10%): Score awarded: ${incLogicPoints}/10`);
+    if (!imputedIncome) {
+      systemAudit.push(` - Reason: Report limitation. CRIF INCOME IMPUTATION range not found. Capacity fallback model used.`);
+    }
 
     analysis.systemConfidence = Math.round(sysConf);
-    confAudit.push(`Total System Confidence: ${analysis.systemConfidence}%`);
+    systemAudit.push(`Final System Confidence: ${analysis.systemConfidence}%`);
 
     const fullAudit = [
-      "=== CRIF UNDERWRITING AUDIT ===",
+      ...systemAudit,
+      "",
+      "=== CRIF UNDERWRITING DATA FLOW ===",
       ...imputationAudit,
       `Calculated FOIR: ${analysis.foir.toFixed(1)}%`,
-      `Estimation Method: ${analysis.estimatedIncome.methodsUsed.join(', ')}`,
+      `EMI Passed to Engine: ₹${analysis.totalEmi.toLocaleString()}`,
+      `Weighted Capacity Result: ₹${analysis.repaymentCapacity.weightedEMICapacity.toLocaleString()}`,
       "",
       ...identityAudit,
-      "",
-      ...confAudit,
       "",
       "=== CRIF ACCOUNT AUDIT ===",
       ...accountAudit,
