@@ -30,7 +30,6 @@ export class CrifParser {
     const expectedCount = summaryCountMatch ? parseInt(summaryCountMatch[1]) : 0;
     audit.push(`Bureau Summary Expected Accounts: ${expectedCount}`);
 
-    // Split report by "ACCOUNT INFORMATION" anchor
     const blocks = text.split(/ACCOUNT\s+INFORMATION/gi);
     audit.push(`Total ACCOUNT INFORMATION blocks found: ${blocks.length - 1}`);
 
@@ -67,7 +66,6 @@ export class CrifParser {
         }
       }
 
-      // Validation: Block must contain enough markers to be a tradeline
       const markers = [
         type.value, 
         balance.value, 
@@ -112,19 +110,21 @@ export class CrifParser {
     const enquiries: Enquiry[] = [];
     const audit: string[] = [];
     
-    // 1. Locate the absolute end boundary
-    const endMarkers = ["-END OF REPORT-", "Appendix", "GLOSSARY"];
+    // 1. BOUNDARY DETECTION
+    const endMarkers = ["-END OF REPORT-", "Appendix", "GLOSSARY", "GLOSSARY DEFINITIONS"];
     let endIdx = -1;
+    let usedEndMarker = "";
     for (const marker of endMarkers) {
       const idx = text.indexOf(marker);
       if (idx !== -1 && (endIdx === -1 || idx < endIdx)) {
         endIdx = idx;
+        usedEndMarker = marker;
       }
     }
     const textUpToEnd = endIdx !== -1 ? text.substring(0, endIdx) : text;
-    if (endIdx !== -1) audit.push(`End marker found at index ${endIdx}`);
+    if (endIdx !== -1) audit.push(`End marker "${usedEndMarker}" found at index ${endIdx}`);
 
-    // 2. Locate the dedicated enquiry section header
+    // 2. SECTION DETECTION
     const sectionHeaders = [
       /Inquiries\s*\(past\s*24\s*months\)/i,
       /ENQUIRY\s+DETAILS/i,
@@ -134,75 +134,61 @@ export class CrifParser {
     ];
 
     let startIdx = -1;
+    let usedHeader = "";
     for (const header of sectionHeaders) {
       const match = textUpToEnd.match(header);
       if (match) {
         startIdx = match.index! + match[0].length;
-        audit.push(`Enquiry block header found: "${match[0]}"`);
+        usedHeader = match[0];
+        audit.push(`Enquiry block header found: "${usedHeader}" at index ${match.index}`);
         break;
       }
     }
 
     if (startIdx === -1) {
-      audit.push("Enquiry section located = NO (Enquiry section not found)");
+      audit.push("Enquiry section located = NO (No headers matched. Global scanning prevented)");
       return { enquiries: [], audit };
     }
 
-    // 3. Isolate the block strictly between header and end/next section
-    const textAfterHeader = textUpToEnd.substring(startIdx);
-    const nextSectionMatch = textAfterHeader.match(/ACCOUNT\s+INFORMATION/i);
-    const enquiryBlockLimit = nextSectionMatch ? nextSectionMatch.index! : textAfterHeader.length;
-    const enquirySectionContent = textAfterHeader.substring(0, enquiryBlockLimit);
-    
+    // 3. BLOCK ISOLATION
+    const enquirySectionContent = textUpToEnd.substring(startIdx);
     audit.push(`Enquiry block located = YES (Length: ${enquirySectionContent.length} chars)`);
+    audit.push(`Enquiry block preview (first 200 chars): "${enquirySectionContent.substring(0, 200).replace(/\n/g, ' ')}"`);
 
-    // 4. Parse rows inside the isolated block
-    // Pattern accounts for: Institution | [Type] | Date | Purpose | Amount
-    const altRowRegex = /([A-Z0-9\s&.,\-]{2,50})\s+(?:[A-Z]{2,3}\s+)?(\d{2}[-/]\d{2}[-/]\d{4})\s+([A-Z0-9\s&.,\-]+?)\s+([\d,]+|-)/gi;
-    const rowRegex = /(\d{2}[-/]\d{2}[-/]\d{4})\s+([A-Z0-9\s&.,\-]+?)\s+([\d,]+|-)/gi;
-
-    const parsedDates: string[] = [];
-
+    // 4. ROW PARSING (TRACE MODE)
+    // pattern accounts for potential pipes | in the report
+    const rowRegex = /([A-Z0-9\s&.,\-]{2,50})\s+(?:[A-Z]{2,3}\s+)?(\d{2}[-/]\d{2}[-/]\d{4})\s+([A-Z0-9\s&.,\-]+?)\s+([\d,]+|-)/gi;
+    
     let match;
-    altRowRegex.lastIndex = 0;
-    while ((match = altRowRegex.exec(enquirySectionContent)) !== null) {
+    rowRegex.lastIndex = 0;
+    let matchesFound = 0;
+
+    while ((match = rowRegex.exec(enquirySectionContent)) !== null) {
+      matchesFound++;
       const institution = match[1].trim();
       const dateStr = match[2];
       const purpose = match[3].trim();
       const amountVal = this.parseAmount(match[4]);
 
-      if (this.isValidEnquiryRow(purpose, amountVal)) {
+      const isVariation = /VARIATION|REPORTED|NAME|ADDRESS|PHONE|DATE\s+OF|ID\s+DETAILS|EMAIL|MOBILE/i.test(purpose);
+      const isMonthTable = /JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC/i.test(purpose);
+      const isYearLabel = amountVal >= 2015 && amountVal <= 2035;
+
+      if (!isVariation && !isMonthTable && !isYearLabel && purpose.length >= 2) {
         enquiries.push({
           institutionName: { value: institution, confidence: 90 },
           date: { value: dateStr, confidence: 95 },
           purpose: { value: purpose, confidence: 90 },
           amount: { value: amountVal, confidence: 90 }
         });
-        parsedDates.push(dateStr);
+        audit.push(`Enquiry ACCEPTED: Row ${matchesFound} -> Date: ${dateStr}, Inst: ${institution.substring(0, 15)}..., Purp: ${purpose}`);
+      } else {
+        const reason = isVariation ? "Identity Variation Detected" : isMonthTable ? "Month Table Row Detected" : isYearLabel ? "Year Label Row Detected" : "Insufficient Data";
+        audit.push(`Enquiry REJECTED: Row ${matchesFound} -> Reason: ${reason} (Purpose: ${purpose.substring(0, 20)})`);
       }
     }
 
-    if (enquiries.length === 0) {
-      rowRegex.lastIndex = 0;
-      while ((match = rowRegex.exec(enquirySectionContent)) !== null) {
-        const dateStr = match[1];
-        const purpose = match[2].trim();
-        const amountVal = this.parseAmount(match[3]);
-
-        if (this.isValidEnquiryRow(purpose, amountVal)) {
-          enquiries.push({
-            institutionName: { value: 'Financial Institution', confidence: 60 },
-            date: { value: dateStr, confidence: 95 },
-            purpose: { value: purpose, confidence: 90 },
-            amount: { value: amountVal, confidence: 90 }
-          });
-          parsedDates.push(dateStr);
-        }
-      }
-    }
-
-    audit.push(`Enquiry rows extracted = ${enquiries.length}`);
-    if (parsedDates.length > 0) audit.push(`Enquiry dates parsed: ${parsedDates.join(', ')}`);
+    audit.push(`Enquiry rows extracted = ${enquiries.length} (Total matches attempted: ${matchesFound})`);
 
     return { 
       enquiries: enquiries.sort((a, b) => b.date.value.split(/[-/]/).reverse().join('-').localeCompare(a.date.value.split(/[-/]/).reverse().join('-'))), 
@@ -210,22 +196,15 @@ export class CrifParser {
     };
   }
 
-  private static isValidEnquiryRow(purpose: string, amount: number): boolean {
-    const isMonthTable = /JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC/i.test(purpose);
-    const isYearLabel = amount >= 2015 && amount <= 2035;
-    const isVariation = /VARIATION|REPORTED|NAME|ADDRESS|PHONE|DATE\s+OF|ID\s+DETAILS|EMAIL|MOBILE/i.test(purpose);
-    const isMetadata = /GRANTOR|ACCOUNT\s+TYPE|TYPE\s+OF|REMARK|ACCOUNT\s+INFORMATION/i.test(purpose);
-
-    return !isMonthTable && !isYearLabel && !isVariation && !isMetadata && purpose.length >= 2;
-  }
-
   public static async parse(text: string, source: ExtractedReport['source']): Promise<ExtractedReport> {
     const normalizedText = this.normalizeText(text);
     
-    // Reference Date Extraction (Date of Issue / Date of Request)
+    // Reference Date Extraction
     let reportDateRes = this.extractValue(normalizedText, CRIF_PATTERNS.ISSUE_DATE);
+    let dateMethod = "Date of Issue";
     if (!reportDateRes.value) {
       reportDateRes = this.extractValue(normalizedText, /Date\s+of\s+Request:\s*(\d{2}-\d{2}-\d{4})/i);
+      dateMethod = reportDateRes.value ? "Date of Request" : "Fallback (Today)";
     }
     const reportDateStr = reportDateRes.value || new Date().toLocaleDateString('en-IN').replace(/\//g, '-');
 
@@ -253,6 +232,7 @@ export class CrifParser {
     if (accounts.length > 0 && analysis.vintage > 0 && enquiries.length === 0) {
       enquiryAudit.push("Possible enquiry extraction failure: Profile has active history but 0 enquiries parsed.");
     }
+    enquiryAudit.push(`Reference Date used for aging: ${reportDateStr} (${dateMethod})`);
 
     // Profile Completeness
     let totalFields = 0;
