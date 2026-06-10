@@ -3,8 +3,8 @@
 
 import React, { useState, useMemo } from 'react';
 import { ExtractedReport } from '@/lib/types/report';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Shield, User, Landmark, History, AlertCircle, FileText, Download, Code, PieChart, Info, IndianRupee, Percent, Clock, Briefcase, Calendar, Phone, Mail, MapPin, TrendingUp, Search } from 'lucide-react';
+import { Card } from '@/components/ui/card';
+import { Shield, Landmark, History, AlertCircle, Download, Code, PieChart, TrendingUp } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -36,15 +36,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
     downloadAnchorNode.remove();
   };
 
-  const ConfidenceBadge = ({ confidence }: { confidence: number }) => (
-    <span className={cn(
-      "text-[10px] px-1.5 py-0.5 rounded-sm font-bold uppercase",
-      confidence > 80 ? "bg-green-500/10 text-green-500" : confidence > 50 ? "bg-yellow-500/10 text-yellow-500" : "bg-red-500/10 text-red-500"
-    )}>
-      {confidence}%
-    </span>
-  );
-
   const ea = report.analysis.enquiryAnalysis;
 
   return (
@@ -54,7 +45,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           <h1 className="text-3xl font-headline font-bold text-foreground tracking-tight">Bureau Analysis Engine</h1>
           <p className="text-muted-foreground flex items-center gap-2 mt-1">
             <Shield className="w-4 h-4 text-accent" />
-            Extracted from {report.bureau} Report • {new Date(report.timestamp).toLocaleString()}
+            Extracted from {report.bureau} Report • Ref Date: {report.summary.reportDate.value}
           </p>
         </div>
         <div className="flex gap-3 w-full md:w-auto">
@@ -125,7 +116,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
             <div className={cn("text-3xl font-headline font-bold", report.analysis.maxDpd > 30 ? "text-destructive" : "text-foreground")}>
               {report.analysis.maxDpd}
             </div>
-            <p className="text-[10px] text-muted-foreground mt-1">Highest days past due found</p>
+            <p className="text-[10px] text-muted-foreground mt-1">Historical Peak: {report.analysis.maxDpd}</p>
           </div>
         </Card>
       </div>
@@ -137,7 +128,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
               <Landmark className="w-4 h-4 text-primary" />
               Underwriting FOIR
             </h3>
-            <p className="text-xs text-muted-foreground">Calculate Fixed Obligation to Income Ratio.</p>
+            <p className="text-xs text-muted-foreground">Calculated relative to {report.summary.reportDate.value}</p>
           </div>
           
           <div className="space-y-4">
@@ -189,7 +180,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
             {[
-              { label: "Last 30 Days", val: ea.last1Month, color: "text-accent" },
+              { label: "Last 1 Month", val: ea.last1Month, color: "text-accent" },
               { label: "Last 3 Months", val: ea.last3Months, color: "text-foreground" },
               { label: "Last 6 Months", val: ea.last6Months, color: "text-foreground" },
               { label: "Last 12 Months", val: ea.last12Months, color: "text-foreground" },
@@ -257,7 +248,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                       <TableCell className="text-center">
                         <div className="space-y-0.5">
                           <p className="text-[10px]"><span className="text-muted-foreground">Opn:</span> {acc.openDate.value || '-'}</p>
-                          <p className="text-[10px]"><span className="text-muted-foreground">Rep:</span> {acc.reportedDate.value || '-'}</p>
+                          <p className="text-[10px]"><span className="text-muted-foreground">Clsd:</span> {acc.closedDate.value || '-'}</p>
                         </div>
                       </TableCell>
                       <TableCell className="text-right">
@@ -273,8 +264,8 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                         <p className="text-[9px] text-muted-foreground">{acc.interestRate.value ? `${acc.interestRate.value}%` : 'No Rate'}</p>
                       </TableCell>
                       <TableCell className="text-center">
-                        <Badge variant={acc.accountStatus.value.toLowerCase().includes('active') ? 'outline' : 'secondary'} className="text-[9px] px-2 py-0">
-                          {acc.accountStatus.value}
+                        <Badge variant={acc.closedDate.value ? 'secondary' : 'outline'} className="text-[9px] px-2 py-0">
+                          {acc.closedDate.value ? 'CLOSED' : 'ACTIVE'}
                         </Badge>
                       </TableCell>
                       <TableCell>
@@ -321,13 +312,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                       </TableCell>
                     </TableRow>
                   ))}
-                  {report.enquiries.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={4} className="h-32 text-center text-muted-foreground">
-                        No enquiry table data found.
-                      </TableCell>
-                    </TableRow>
-                  )}
                 </TableBody>
               </Table>
             </div>
@@ -368,7 +352,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                  </h3>
                  <div className="space-y-3">
                     <div className="flex justify-between items-center p-3 rounded-lg bg-muted/20">
-                      <span className="text-xs font-bold uppercase tracking-wider">DPD Last 12M</span>
+                      <span className="text-xs font-bold uppercase tracking-wider">DPD Last 12M (Peak)</span>
                       <Badge variant={report.analysis.dpdLast12Months === 0 ? 'outline' : 'destructive'} className="text-[10px]">
                         {report.analysis.dpdLast12Months} DPD
                       </Badge>

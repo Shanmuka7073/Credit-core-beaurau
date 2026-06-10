@@ -120,6 +120,9 @@ export class ReportEngine {
     const normalizedText = this.normalizeText(text);
     const bureau = this.determineBureau(normalizedText);
     
+    const reportDateRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.REPORT_DATE);
+    const reportDateStr = reportDateRes.value || new Date().toLocaleDateString('en-IN');
+
     const applicant: ApplicantDetails = {
       name: this.extractValue(normalizedText, PATTERNS.IDENTITY.NAME),
       dob: this.extractValue(normalizedText, PATTERNS.IDENTITY.DOB),
@@ -142,19 +145,16 @@ export class ReportEngine {
     const oldestAccRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.OLDEST_ACCOUNT);
     const totalEnqRes = this.extractValue(normalizedText, PATTERNS.ENQUIRIES.COUNT);
     
-    const active = accounts.filter(a => a.accountStatus.value.toLowerCase().includes('active') || a.accountStatus.value.toLowerCase().includes('open')).length;
-    const closed = accounts.filter(a => a.accountStatus.value.toLowerCase().includes('closed')).length;
-    const settled = accounts.filter(a => a.accountStatus.value.toLowerCase().includes('settled')).length;
-    const writtenOff = accounts.filter(a => a.accountStatus.value.toLowerCase().includes('written off')).length;
+    const analysis = calculateAnalysis(accounts, enquiries, reportDateStr);
 
     const summary: CreditSummary = {
       score: { value: parseInt(scoreRes.value) || null, confidence: scoreRes.confidence },
-      reportDate: { value: new Date().toLocaleDateString('en-IN'), confidence: 100 },
+      reportDate: { value: reportDateStr, confidence: reportDateRes.confidence || 100 },
       totalAccounts: { value: accounts.length, confidence: 100 },
-      activeAccounts: { value: active, confidence: 100 },
-      closedAccounts: { value: closed, confidence: 100 },
-      writtenOffAccounts: { value: writtenOff, confidence: 100 },
-      settledAccounts: { value: settled, confidence: 100 },
+      activeAccounts: { value: analysis.activeLoanCount, confidence: 100 },
+      closedAccounts: { value: analysis.closedLoanCount, confidence: 100 },
+      writtenOffAccounts: { value: 0, confidence: 100 }, // Deprecated for analysis settlement risk
+      settledAccounts: { value: 0, confidence: 100 },
       totalOverdue: { value: this.parseAmount(totalOverdueRes.value), confidence: totalOverdueRes.confidence },
       zeroBalanceAccounts: { value: parseInt(zeroBalanceRes.value) || 0, confidence: zeroBalanceRes.confidence },
       highCreditAmount: { value: this.parseAmount(highCreditRes.value), confidence: highCreditRes.confidence },
@@ -163,8 +163,6 @@ export class ReportEngine {
       oldestAccountDate: { value: oldestAccRes.value, confidence: oldestAccRes.confidence }
     };
 
-    const analysis = calculateAnalysis(accounts, enquiries);
-    
     // Patch total enquiry count from summary if the table parse was incomplete
     if (totalEnqRes.value && parseInt(totalEnqRes.value) > analysis.enquiryAnalysis.total) {
       analysis.enquiryAnalysis.total = parseInt(totalEnqRes.value);

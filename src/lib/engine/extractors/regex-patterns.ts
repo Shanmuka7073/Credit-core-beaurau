@@ -16,6 +16,7 @@ export const PATTERNS = {
     ADDRESS: /ADDRESS(?:\s*\(e\))?\s*:?(.*?)CATEGORY:/is
   },
   SUMMARY: {
+    REPORT_DATE: /DATE:\s*(\d{2}-\d{2}-\d{4})/i,
     SCORE: /CREDITVISION®?\s*SCORE\s+(\d{3})/i,
     TOTAL_ACCOUNTS: /TOTAL:\s*(\d+)/i,
     ZERO_BALANCE: /ZERO-BALANCE:\s*(\d+)/i,
