@@ -89,6 +89,28 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
     downloadAnchorNode.remove();
   };
 
+  const profileFields = useMemo(() => {
+    const isCrif = report.bureau === 'CRIF';
+    const baseFields = [
+      { label: "Name", active: !!report.applicant.name.value },
+      { label: "PAN", active: !!report.applicant.pan.value },
+      { label: "DOB", active: !!report.applicant.dob.value },
+      { label: "Score", active: !!report.summary.score.value },
+      { label: "Mobile", active: !!report.applicant.mobile.value },
+      { label: "Address", active: !!report.applicant.address.value },
+      { label: "Report Date", active: !!report.summary.reportDate.value }
+    ];
+
+    if (!isCrif) {
+      return [
+        ...baseFields,
+        { label: "Gender", active: !!report.applicant.gender.value },
+        { label: "Email", active: !!report.applicant.email.value },
+      ];
+    }
+    return baseFields;
+  }, [report.applicant, report.summary, report.bureau]);
+
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-700">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -116,22 +138,12 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                   <p className="font-bold text-xs uppercase tracking-tight">Profile Completeness</p>
                 </div>
                 <p className="text-[10px] text-muted-foreground leading-relaxed">
-                  Measures the presence of Identity (PII) data. Calculated as (Fields Extracted / 9 Expected Fields).
+                  Measures the presence of Identity (PII) data. Calculated as (Fields Extracted / {profileFields.length} Expected Fields).
                 </p>
                 <div className="space-y-1.5 pt-1">
-                  <p className="text-[9px] font-bold uppercase text-muted-foreground">Components (approx. 11% each):</p>
+                  <p className="text-[9px] font-bold uppercase text-muted-foreground">Components:</p>
                   <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-                    {[
-                      { label: "Name", active: !!report.applicant.name.value },
-                      { label: "PAN", active: !!report.applicant.pan.value },
-                      { label: "DOB", active: !!report.applicant.dob.value },
-                      { label: "Score", active: !!report.summary.score.value },
-                      { label: "Mobile", active: !!report.applicant.mobile.value },
-                      { label: "Address", active: !!report.applicant.address.value },
-                      { label: "Gender", active: !!report.applicant.gender.value },
-                      { label: "Email", active: !!report.applicant.email.value },
-                      { label: "Report Date", active: !!report.summary.reportDate.value }
-                    ].map((f, i) => (
+                    {profileFields.map((f, i) => (
                       <div key={i} className="flex items-center gap-1.5">
                         <div className={cn("w-1.5 h-1.5 rounded-full", f.active ? "bg-green-500" : "bg-muted")} />
                         <span className={cn("text-[10px]", f.active ? "text-foreground font-medium" : "text-muted-foreground")}>

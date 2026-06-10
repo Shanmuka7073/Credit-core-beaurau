@@ -96,6 +96,7 @@ export class CrifParser {
     const enquiries: Enquiry[] = [];
     const audit: string[] = [];
     
+    // CRIF header for enquiries table - whitespace flexible
     const headerPattern = /Inquiries\s*\(\s*past\s*24\s*months\s*\)/i;
     const headerMatch = text.match(headerPattern);
     
@@ -105,6 +106,7 @@ export class CrifParser {
     }
 
     const blockStart = headerMatch.index! + headerMatch[0].length;
+    // Section boundaries
     const reportEndIdx = text.indexOf("-END OF REPORT-");
     const appendixIdx = text.indexOf("Appendix");
     const blockEnd = Math.min(
@@ -116,20 +118,24 @@ export class CrifParser {
     const enquiryBlock = text.substring(blockStart, blockEnd);
     audit.push(`Enquiry block isolated (length: ${enquiryBlock.length} chars)`);
 
+    // Tokenize block and find dates
     const tokens = enquiryBlock.split(/\s+/).filter(t => t.length > 0);
     const datePattern = /\d{2}-\d{2}-\d{4}/;
 
     for (let i = 0; i < tokens.length; i++) {
         if (datePattern.test(tokens[i])) {
             const dateStr = tokens[i];
+            // Grantor usually 1-2 tokens before date
             const institution = tokens[i-2] && tokens[i-1] ? `${tokens[i-2]} ${tokens[i-1]}` : (tokens[i-1] || 'Institution');
             
+            // Look ahead for amount/purpose
             let j = i + 1;
             let purposeParts = [];
             let amount = 0;
             while (j < tokens.length) {
                 const next = tokens[j];
-                if (datePattern.test(next)) break;
+                if (datePattern.test(next)) break; // Found next date, stop looking for current purpose
+                // Amounts are usually numbers without dashes
                 if (next.match(/^\d+$/) && next.length < 9) {
                     amount = parseInt(next);
                     break;
@@ -139,6 +145,8 @@ export class CrifParser {
             }
             
             const purpose = purposeParts.join(' ');
+            
+            // Clean up: ignore noise tokens like variations
             const isVariation = /NAME|ADDRESS|DOB|ID|VARIATION/i.test(purpose);
             const isMonth = /JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC/.test(purpose);
 
@@ -188,6 +196,7 @@ export class CrifParser {
       scoreVal = this.extractValue(normalizedText, CRIF_PATTERNS.SCORE_FALLBACK);
     }
     
+    // New CRIF Income Imputation Logic
     let imputedIncome: { min: number, max: number } | null = null;
     const imputationAudit: string[] = [];
     const imputationMatch = text.match(/INCOME\s+IMPUTATION[\s\S]*?Remarks:\s*([\d,]+)\s*-\s*([\d,]+)/i);
@@ -210,15 +219,14 @@ export class CrifParser {
         imputedIncome
     );
 
-    // Profile Completeness: (Fields Found / 9 Total Expected Fields)
-    let totalFields = 9; // Name, DOB, Gender, PAN, Mobile, Email, Address, ReportDate, Score
+    // Profile Completeness: (Fields Found / 7 Total Expected Fields for CRIF)
+    // Fields: Name, DOB, PAN, Mobile, Address, ReportDate, Score
+    let totalFields = 7;
     let extractedFields = 0;
     if (applicant.name.value) extractedFields++;
     if (applicant.dob.value) extractedFields++;
-    if (applicant.gender.value) extractedFields++;
     if (applicant.pan.value) extractedFields++;
     if (applicant.mobile.value) extractedFields++;
-    if (applicant.email.value) extractedFields++;
     if (applicant.address.value) extractedFields++;
     if (reportDateRes.value) extractedFields++;
     if (scoreVal.value) extractedFields++;
