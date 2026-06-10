@@ -112,7 +112,7 @@ export class CrifParser {
     const enquiries: Enquiry[] = [];
     const audit: string[] = [];
     
-    // CRITICAL: Stop extraction at the "-END OF REPORT-" boundary
+    // 1. Locate the absolute end boundary
     const endMarkers = ["-END OF REPORT-", "Appendix", "GLOSSARY"];
     let endIdx = -1;
     for (const marker of endMarkers) {
@@ -121,13 +121,10 @@ export class CrifParser {
         endIdx = idx;
       }
     }
+    const textUpToEnd = endIdx !== -1 ? text.substring(0, endIdx) : text;
+    if (endIdx !== -1) audit.push(`End marker found at index ${endIdx}`);
 
-    const textToSearch = endIdx !== -1 ? text.substring(0, endIdx) : text;
-    if (endIdx !== -1) {
-      audit.push(`Found end boundary at index ${endIdx}`);
-    }
-
-    // Locate the dedicated CRIF enquiry section using specific headers
+    // 2. Locate the dedicated enquiry section header
     const sectionHeaders = [
       /Inquiries\s*\(past\s*24\s*months\)/i,
       /ENQUIRY\s+DETAILS/i,
@@ -137,116 +134,99 @@ export class CrifParser {
     ];
 
     let startIdx = -1;
-    let headerUsed = "";
     for (const header of sectionHeaders) {
-      const match = textToSearch.match(header);
+      const match = textUpToEnd.match(header);
       if (match) {
         startIdx = match.index! + match[0].length;
-        headerUsed = match[0];
-        audit.push(`Enquiry section located = YES (${headerUsed})`);
+        audit.push(`Enquiry block header found: "${match[0]}"`);
         break;
       }
     }
 
     if (startIdx === -1) {
-      audit.push("Enquiry section located = NO (Enquiry Section Not Found)");
+      audit.push("Enquiry section located = NO (Enquiry section not found)");
       return { enquiries: [], audit };
     }
 
-    // Isolate the chunk from the start of the section to the end boundary
-    // Also stop if another major section like "ACCOUNT INFORMATION" starts
-    const nextSectionMatch = textToSearch.substring(startIdx).match(/ACCOUNT\s+INFORMATION/i);
-    const enquiryBlockLimit = nextSectionMatch ? nextSectionMatch.index! : textToSearch.length - startIdx;
-    const enquirySectionContent = textToSearch.substring(startIdx, startIdx + enquiryBlockLimit);
+    // 3. Isolate the block strictly between header and end/next section
+    const textAfterHeader = textUpToEnd.substring(startIdx);
+    const nextSectionMatch = textAfterHeader.match(/ACCOUNT\s+INFORMATION/i);
+    const enquiryBlockLimit = nextSectionMatch ? nextSectionMatch.index! : textAfterHeader.length;
+    const enquirySectionContent = textAfterHeader.substring(0, enquiryBlockLimit);
     
-    audit.push(`Enquiry block length: ${enquirySectionContent.length} characters`);
+    audit.push(`Enquiry block located = YES (Length: ${enquirySectionContent.length} chars)`);
 
-    // Patterns to catch rows. 
-    // CRIF Format: Institution | Type | Date | Purpose | Amount
-    // or Date | Purpose | Amount
-    const rowRegex = /(\d{2}[-/]\d{2}[-/]\d{4})\s+([A-Z0-9\s&.,\-]+?)\s+([\d,]+|-)/gi;
-    
-    // Updated altRowRegex to handle the optional "Type" column sitting between Institution and Date
-    // Format: [Institution] [Type] [Date] [Purpose] [Amount]
+    // 4. Parse rows inside the isolated block
+    // Pattern accounts for: Institution | [Type] | Date | Purpose | Amount
     const altRowRegex = /([A-Z0-9\s&.,\-]{2,50})\s+(?:[A-Z]{2,3}\s+)?(\d{2}[-/]\d{2}[-/]\d{4})\s+([A-Z0-9\s&.,\-]+?)\s+([\d,]+|-)/gi;
+    const rowRegex = /(\d{2}[-/]\d{2}[-/]\d{4})\s+([A-Z0-9\s&.,\-]+?)\s+([\d,]+|-)/gi;
+
+    const parsedDates: string[] = [];
 
     let match;
-    let rejectedCount = 0;
-    let monthTableCount = 0;
-
-    // Helper for validation
-    const isValidRow = (purpose: string, amountVal: number) => {
-      const isMonthRow = /JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC/i.test(purpose);
-      const isYearLabel = amountVal >= 2015 && amountVal <= 2035;
-      const isVariationRow = /VARIATION|REPORTED|NAME|ADDRESS|PHONE|DATE\s+OF|ID\s+DETAILS|EMAIL|MOBILE/i.test(purpose);
-      
-      if (isMonthRow) monthTableCount++;
-      if (isYearLabel) monthTableCount++;
-      if (isVariationRow) rejectedCount++;
-      
-      return !isMonthRow && !isYearLabel && !isVariationRow && purpose.length >= 2;
-    };
-
-    // Use altRowRegex first
     altRowRegex.lastIndex = 0;
     while ((match = altRowRegex.exec(enquirySectionContent)) !== null) {
       const institution = match[1].trim();
       const dateStr = match[2];
       const purpose = match[3].trim();
-      const amountStr = match[4];
-      const amountVal = this.parseAmount(amountStr);
+      const amountVal = this.parseAmount(match[4]);
 
-      if (isValidRow(purpose, amountVal)) {
+      if (this.isValidEnquiryRow(purpose, amountVal)) {
         enquiries.push({
           institutionName: { value: institution, confidence: 90 },
           date: { value: dateStr, confidence: 95 },
           purpose: { value: purpose, confidence: 90 },
           amount: { value: amountVal, confidence: 90 }
         });
+        parsedDates.push(dateStr);
       }
     }
 
-    // Fallback to rowRegex if still 0
     if (enquiries.length === 0) {
       rowRegex.lastIndex = 0;
       while ((match = rowRegex.exec(enquirySectionContent)) !== null) {
         const dateStr = match[1];
         const purpose = match[2].trim();
-        const amountStr = match[3];
-        const amountVal = this.parseAmount(amountStr);
+        const amountVal = this.parseAmount(match[3]);
 
-        if (isValidRow(purpose, amountVal)) {
+        if (this.isValidEnquiryRow(purpose, amountVal)) {
           enquiries.push({
             institutionName: { value: 'Financial Institution', confidence: 60 },
             date: { value: dateStr, confidence: 95 },
             purpose: { value: purpose, confidence: 90 },
             amount: { value: amountVal, confidence: 90 }
           });
+          parsedDates.push(dateStr);
         }
       }
     }
 
-    audit.push(`Enquiry rows detected = ${enquiries.length}`);
-    audit.push(`Rows rejected (Variations/Invalid) = ${rejectedCount}`);
-    audit.push(`Rows rejected (Repayment Table Detection) = ${monthTableCount}`);
+    audit.push(`Enquiry rows extracted = ${enquiries.length}`);
+    if (parsedDates.length > 0) audit.push(`Enquiry dates parsed: ${parsedDates.join(', ')}`);
 
-    if (enquiries.length === 0 && enquirySectionContent.length > 50) {
-      console.log("DEBUG: Enquiry section found but no rows extracted. Content:", enquirySectionContent);
-    }
+    return { 
+      enquiries: enquiries.sort((a, b) => b.date.value.split(/[-/]/).reverse().join('-').localeCompare(a.date.value.split(/[-/]/).reverse().join('-'))), 
+      audit 
+    };
+  }
 
-    const sortedEnquiries = enquiries.sort((a, b) => {
-      const dateA = a.date.value.split(/[-/]/).reverse().join('-');
-      const dateB = b.date.value.split(/[-/]/).reverse().join('-');
-      return dateB.localeCompare(dateA);
-    });
+  private static isValidEnquiryRow(purpose: string, amount: number): boolean {
+    const isMonthTable = /JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC/i.test(purpose);
+    const isYearLabel = amount >= 2015 && amount <= 2035;
+    const isVariation = /VARIATION|REPORTED|NAME|ADDRESS|PHONE|DATE\s+OF|ID\s+DETAILS|EMAIL|MOBILE/i.test(purpose);
+    const isMetadata = /GRANTOR|ACCOUNT\s+TYPE|TYPE\s+OF|REMARK|ACCOUNT\s+INFORMATION/i.test(purpose);
 
-    return { enquiries: sortedEnquiries, audit };
+    return !isMonthTable && !isYearLabel && !isVariation && !isMetadata && purpose.length >= 2;
   }
 
   public static async parse(text: string, source: ExtractedReport['source']): Promise<ExtractedReport> {
     const normalizedText = this.normalizeText(text);
     
-    const reportDateRes = this.extractValue(normalizedText, CRIF_PATTERNS.ISSUE_DATE);
+    // Reference Date Extraction (Date of Issue / Date of Request)
+    let reportDateRes = this.extractValue(normalizedText, CRIF_PATTERNS.ISSUE_DATE);
+    if (!reportDateRes.value) {
+      reportDateRes = this.extractValue(normalizedText, /Date\s+of\s+Request:\s*(\d{2}-\d{2}-\d{4})/i);
+    }
     const reportDateStr = reportDateRes.value || new Date().toLocaleDateString('en-IN').replace(/\//g, '-');
 
     const applicant: ApplicantDetails = {
@@ -269,9 +249,9 @@ export class CrifParser {
     
     const analysis = calculateAnalysis(accounts, enquiries, reportDateStr, scoreVal.value ? parseInt(scoreVal.value) : null);
 
-    // Sanity check
+    // Sanity check for enquiry extraction
     if (accounts.length > 0 && analysis.vintage > 0 && enquiries.length === 0) {
-      enquiryAudit.push("Possible enquiry extraction failure: Profile has active history but 0 enquiries.");
+      enquiryAudit.push("Possible enquiry extraction failure: Profile has active history but 0 enquiries parsed.");
     }
 
     // Profile Completeness
