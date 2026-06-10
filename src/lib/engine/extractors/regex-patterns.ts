@@ -1,24 +1,33 @@
+
 export const PATTERNS = {
-  CIBIL: {
-    NAME: /NAME\s*:?\s*([A-Z\s]+)/i,
-    PAN: /PERMANENT ACCOUNT NUMBER\s*:?\s*([A-Z]{5}[0-9]{4}[A-Z])/i,
-    DOB: /DATE OF BIRTH\s*:?\s*(\d{2}[-/]\d{2}[-/]\d{4})/i,
-    SCORE: /CIBIL TransUnion Score\s*:?\s*(\d{3})/i,
-    MOBILE: /MOBILE\s*(?:PHONE)?\s*:?\s*(\d{10})/i,
-    ADDRESS: /ADDRESS\s*:?\s*([^;]+)/i,
-    TOTAL_ACCOUNTS: /Total\s*Accounts\s*:?\s*(\d+)/i,
-    ACTIVE_ACCOUNTS: /Active\s*Accounts\s*:?\s*(\d+)/i,
-    LOAN_ROW: /([A-Z\s]+)\s+(\d{4,})\s+([A-Z\s]+)\s+(\d{2}[-/]\d{2}[-/]\d{4})\s+(\d+)/i,
+  BUREAU_DETECTION: {
+    CIBIL: /(?:CIBIL|TRANSUNION|TRANS UNION)/i,
+    CRIF: /(?:CRIF|HIGH MARK|HIGHMARK)/i,
+    EXPERIAN: /EXPERIAN/i,
+    EQUIFAX: /EQUIFAX/i
   },
-  CRIF: {
-    NAME: /Name\s*:?\s*([A-Z\s]+)/i,
-    PAN: /PAN\s*:?\s*([A-Z]{5}[0-9]{4}[A-Z])/i,
-    SCORE: /CRIF\s*Score\s*:?\s*(\d{3})/i,
+  IDENTITY: {
+    NAME: /(?:NAME|CONSUMER NAME|Name of the Consumer)\s*:?\s*([A-Z\s]{2,50})/i,
+    PAN: /([A-Z]{5}[0-9]{4}[A-Z])/i,
+    DOB: /(?:DATE OF BIRTH|DOB)\s*:?\s*(\d{2}[-/]\d{2}[-/]\d{4})/i,
+    MOBILE: /(?:MOBILE|CELL|PHONE)\s*:?\s*(\d{10})/i,
+    ADDRESS: /(?:ADDRESS|ADD)\s*:?\s*([^;,\n]+)/i
   },
-  GENERIC: {
-    PAN: /([A-Z]{5}[0-9]{4}[A-Z])/g,
-    SCORE: /(?:Score|Rating)\s*:?\s*(\d{3})/gi,
-    DATE: /(\d{2}[-/]\d{2}[-/]\d{4})/g,
-    AMOUNT: /(?:Rs\.?|INR)\s*([\d,]+)/gi,
+  SUMMARY: {
+    SCORE: /(?:CIBIL TransUnion Score|Score|Rating)\s*:?\s*(\d{3})/i,
+    REPORT_DATE: /(?:Date|As of Date|Report Date)\s*:?\s*(\d{2}[-/]\d{2}[-/]\d{4})/i,
+    TOTAL_ACCOUNTS: /(?:Total Accounts|Total Number of Accounts)\s*:?\s*(\d+)/i,
+    ACTIVE_ACCOUNTS: /(?:Active Accounts|Current Accounts)\s*:?\s*(\d+)/i
+  },
+  ACCOUNTS: {
+    SECTION: /(?:ACCOUNT INFORMATION|CREDIT ACCOUNT INFORMATION|ENFORCEMENT INFORMATION)/i,
+    BLOCK_START: /(?:Bank Name|Institution Name|Credit Grantor|Member Name)/i,
+    FIELD_INSTITUTION: /(?:Bank Name|Institution Name|Credit Grantor|Member Name)\s*:?\s*([A-Z\s0-9&]+)/i,
+    FIELD_TYPE: /(?:Account Type|Loan Type|Product)\s*:?\s*([A-Z\s]+)/i,
+    FIELD_STATUS: /(?:Account Status|Status)\s*:?\s*([A-Z\s]+)/i,
+    FIELD_BALANCE: /(?:Current Balance|Balance Amount|Outstanding)\s*:?\s*(?:Rs\.?|INR)?\s*([\d,]+)/i,
+    FIELD_SANCTION: /(?:Sanction Amount|Credit Limit|High Credit)\s*:?\s*(?:Rs\.?|INR)?\s*([\d,]+)/i,
+    FIELD_EMI: /(?:EMI Amount|Monthly Installment|EMI)\s*:?\s*(?:Rs\.?|INR)?\s*([\d,]+)/i,
+    FIELD_DATE: /(?:Open Date|Date Opened)\s*:?\s*(\d{2}[-/]\d{2}[-/]\d{4})/i
   }
 };

@@ -1,45 +1,96 @@
+
 import { ExtractedReport, LoanAccount, Enquiry, ApplicantDetails, CreditSummary } from '../types/report';
 import { PATTERNS } from './extractors/regex-patterns';
 import { calculateAnalysis } from './calculators';
 
 export class ReportEngine {
-  private static extractValue(text: string, regex: RegExp, index: number = 1): string {
+  private static extractValue(text: string, regex: RegExp, index: number = 1): { value: string; confidence: number } {
     const match = text.match(regex);
-    return match ? match[index]?.trim() : '';
+    if (match && match[index]) {
+      return { value: match[index].trim(), confidence: 95 };
+    }
+    return { value: '', confidence: 0 };
+  }
+
+  private static parseAmount(val: string): number {
+    if (!val) return 0;
+    return parseInt(val.replace(/,/g, '')) || 0;
   }
 
   private static determineBureau(text: string): ExtractedReport['bureau'] {
-    if (text.includes('TRANSUNION') || text.includes('CIBIL')) return 'CIBIL';
-    if (text.includes('CRIF') || text.includes('HIGH MARK')) return 'CRIF';
-    if (text.includes('EXPERIAN')) return 'Experian';
-    if (text.includes('EQUIFAX')) return 'Equifax';
+    if (PATTERNS.BUREAU_DETECTION.CIBIL.test(text)) return 'CIBIL';
+    if (PATTERNS.BUREAU_DETECTION.CRIF.test(text)) return 'CRIF';
+    if (PATTERNS.BUREAU_DETECTION.EXPERIAN.test(text)) return 'Experian';
+    if (PATTERNS.BUREAU_DETECTION.EQUIFAX.test(text)) return 'Equifax';
     return 'Unknown';
+  }
+
+  private static extractAccounts(text: string): LoanAccount[] {
+    const accounts: LoanAccount[] = [];
+    const sectionParts = text.split(PATTERNS.ACCOUNTS.SECTION);
+    
+    if (sectionParts.length < 2) return [];
+    
+    // Take text after the section header
+    const sectionText = sectionParts[1];
+    
+    // Split into individual account blocks using common start anchors
+    const blocks = sectionText.split(PATTERNS.ACCOUNTS.BLOCK_START).filter(b => b.trim().length > 50);
+
+    blocks.forEach(block => {
+      const inst = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_INSTITUTION);
+      const type = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_TYPE);
+      const balStr = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_BALANCE);
+      const sanctionStr = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_SANCTION);
+      const emiStr = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_EMI);
+      const status = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_STATUS);
+      const date = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_DATE);
+
+      if (inst.value || type.value) {
+        accounts.push({
+          institutionName: inst,
+          loanType: type,
+          accountNumber: { value: 'REDACTED', confidence: 100 },
+          ownershipType: { value: 'Individual', confidence: 50 },
+          openDate: date,
+          currentBalance: { value: this.parseAmount(balStr.value), confidence: balStr.confidence },
+          sanctionAmount: { value: this.parseAmount(sanctionStr.value), confidence: sanctionStr.confidence },
+          emi: { value: this.parseAmount(emiStr.value), confidence: emiStr.confidence },
+          accountStatus: status,
+          dpdStrings: [] // Requires advanced grid parsing, left as secondary extraction
+        });
+      }
+    });
+
+    return accounts;
   }
 
   public static async processText(text: string, source: ExtractedReport['source']): Promise<ExtractedReport> {
     const bureau = this.determineBureau(text);
     
-    // Extraction logic based on bureau
     const applicant: ApplicantDetails = {
-      name: { value: this.extractValue(text, PATTERNS.CIBIL.NAME), confidence: 95 },
-      dob: { value: this.extractValue(text, PATTERNS.CIBIL.DOB), confidence: 90 },
-      pan: { value: this.extractValue(text, PATTERNS.CIBIL.PAN), confidence: 98 },
-      mobile: { value: this.extractValue(text, PATTERNS.CIBIL.MOBILE), confidence: 95 },
-      address: { value: this.extractValue(text, PATTERNS.CIBIL.ADDRESS), confidence: 80 },
+      name: this.extractValue(text, PATTERNS.IDENTITY.NAME),
+      dob: this.extractValue(text, PATTERNS.IDENTITY.DOB),
+      pan: this.extractValue(text, PATTERNS.IDENTITY.PAN),
+      mobile: this.extractValue(text, PATTERNS.IDENTITY.MOBILE),
+      address: this.extractValue(text, PATTERNS.IDENTITY.ADDRESS),
     };
+
+    const scoreStr = this.extractValue(text, PATTERNS.SUMMARY.SCORE);
+    const totalAccStr = this.extractValue(text, PATTERNS.SUMMARY.TOTAL_ACCOUNTS);
+    const activeAccStr = this.extractValue(text, PATTERNS.SUMMARY.ACTIVE_ACCOUNTS);
 
     const summary: CreditSummary = {
-      score: { value: parseInt(this.extractValue(text, PATTERNS.CIBIL.SCORE)) || 0, confidence: 99 },
-      reportDate: { value: this.extractValue(text, PATTERNS.GENERIC.DATE), confidence: 95 },
-      totalAccounts: { value: parseInt(this.extractValue(text, PATTERNS.CIBIL.TOTAL_ACCOUNTS)) || 0, confidence: 90 },
-      activeAccounts: { value: parseInt(this.extractValue(text, PATTERNS.CIBIL.ACTIVE_ACCOUNTS)) || 0, confidence: 90 },
-      closedAccounts: { value: 0, confidence: 50 },
-      writtenOffAccounts: { value: 0, confidence: 50 },
-      settledAccounts: { value: 0, confidence: 50 },
+      score: { value: parseInt(scoreStr.value) || 0, confidence: scoreStr.confidence },
+      reportDate: this.extractValue(text, PATTERNS.SUMMARY.REPORT_DATE),
+      totalAccounts: { value: parseInt(totalAccStr.value) || 0, confidence: totalAccStr.confidence },
+      activeAccounts: { value: parseInt(activeAccStr.value) || 0, confidence: activeAccStr.confidence },
+      closedAccounts: { value: 0, confidence: 0 },
+      writtenOffAccounts: { value: 0, confidence: 0 },
+      settledAccounts: { value: 0, confidence: 0 },
     };
 
-    // Dummy account extraction (simplified for logic demo)
-    const accounts: LoanAccount[] = [];
+    const accounts = this.extractAccounts(text);
     const enquiries: Enquiry[] = [];
 
     const analysis = calculateAnalysis(accounts, enquiries);
