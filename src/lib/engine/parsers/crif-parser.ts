@@ -22,15 +22,29 @@ export class CrifParser {
     return text.replace(/\s+/g, ' ').replace(/[\u2010-\u2015]/g, '-').trim();
   }
 
-  private static extractAccounts(text: string): LoanAccount[] {
+  private static extractAccounts(text: string): { accounts: LoanAccount[], audit: string[] } {
     const accounts: LoanAccount[] = [];
-    let match;
+    const audit: string[] = [];
     
+    // First isolate the Account Details section
+    const sectionMatch = text.match(CRIF_PATTERNS.ACCOUNTS.SECTION_BOUNDARY);
+    if (!sectionMatch) {
+      audit.push("CRITICAL: Account Details section boundary not found.");
+      return { accounts: [], audit };
+    }
+
+    const sectionContent = sectionMatch[1];
+    audit.push(`Account section found. Content length: ${sectionContent.length}`);
+
     // Reset regex state
     CRIF_PATTERNS.ACCOUNTS.BLOCK_SPLITTER.lastIndex = 0;
+    let match;
+    let blockCount = 0;
 
-    while ((match = CRIF_PATTERNS.ACCOUNTS.BLOCK_SPLITTER.exec(text)) !== null) {
-      const block = match[1];
+    while ((match = CRIF_PATTERNS.ACCOUNTS.BLOCK_SPLITTER.exec(sectionContent)) !== null) {
+      const block = match[0];
+      blockCount++;
+      audit.push(`--- ACCOUNT BLOCK ${blockCount} ---`);
       
       const inst = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_INSTITUTION);
       const type = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_TYPE);
@@ -48,10 +62,9 @@ export class CrifParser {
       if (dpdSectionMatch) {
         const dpdSection = dpdSectionMatch[1];
         let dpdMatch;
+        CRIF_PATTERNS.ACCOUNTS.DPD_CAPTURE.lastIndex = 0;
         while ((dpdMatch = CRIF_PATTERNS.ACCOUNTS.DPD_CAPTURE.exec(dpdSection)) !== null) {
           const val = dpdMatch[1];
-          // CRIF DPD usually just lists the values. Month inference for CRIF is often limited in OCR
-          // but we store the value to ensure historical peak calculations are accurate.
           dpdHistory.push({ 
             dpd: val, 
             month: 'N/A', 
@@ -80,9 +93,16 @@ export class CrifParser {
           accountStatus: { value: status.value || 'Active', confidence: status.confidence },
           dpdHistory
         });
+        audit.push(`Successfully parsed: ${inst.value || 'Unknown'} - ${type.value || 'Unknown'}`);
+      } else {
+        audit.push(`Block ignored: Insufficient identifiers found.`);
       }
     }
-    return accounts;
+    
+    audit.push(`Total account blocks found: ${blockCount}`);
+    audit.push(`Total accounts successfully extracted: ${accounts.length}`);
+    
+    return { accounts, audit };
   }
 
   private static extractEnquiries(text: string): Enquiry[] {
@@ -117,7 +137,7 @@ export class CrifParser {
       address: { value: null, confidence: 0 },
     };
 
-    const accounts = this.extractAccounts(normalizedText);
+    const { accounts, audit } = this.extractAccounts(normalizedText);
     const enquiries = this.extractEnquiries(normalizedText);
     
     let scoreVal = this.extractValue(normalizedText, CRIF_PATTERNS.SCORE);
@@ -190,7 +210,7 @@ export class CrifParser {
       accounts,
       enquiries,
       analysis,
-      rawText: text,
+      rawText: audit.join('\n') + '\n\n' + text, // Include audit at top of raw text for visibility
       source,
       bureau: 'CRIF',
       timestamp: new Date().toISOString(),
