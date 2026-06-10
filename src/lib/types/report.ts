@@ -100,11 +100,13 @@ export interface EstimatedIncome {
 
 export interface CreditAnalysis {
   foir: number;
-  dpdRisk: 'Low' | 'Medium' | 'High';
-  enquiryRisk: 'Low' | 'Medium' | 'High';
+  historicalRisk: 'Low' | 'Medium' | 'High' | 'Very High';
+  recentRisk: 'Low' | 'Medium' | 'High' | 'Very High';
+  recoveryTrend: 'Recovered Borrower' | 'Ongoing Delinquency' | 'No Major Delinquency' | 'Deteriorating';
+  enquiryRisk: 'Low' | 'Medium' | 'High' | 'Very High';
   settlementRisk: 'Low' | 'Medium' | 'High';
   vintage: number; // in months
-  creditUtilization: number; // percentage
+  creditUtilization: number;
   activeLoanCount: number;
   activePersonalLoans: number;
   activeGoldLoans: number;
@@ -121,6 +123,7 @@ export interface CreditAnalysis {
   enquiryAnalysis: EnquiryAnalysis;
   estimatedIncome: EstimatedIncome;
   repaymentCapacity: RepaymentCapacity;
+  systemConfidence: number;
 }
 
 export interface ExtractedReport {

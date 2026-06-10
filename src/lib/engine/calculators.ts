@@ -10,10 +10,6 @@ function getDiffDays(d1: Date, d2: Date) {
   return (d1.getTime() - d2.getTime()) / (1000 * 60 * 60 * 24);
 }
 
-/**
- * Fallback to estimate EMI if the bureau doesn't provide it.
- * EMI = [P x R x (1+R)^N] / [(1+R)^N-1]
- */
 function estimateEMI(p: number, annualRate: number | null, n: number | null): number {
   if (p <= 0 || !annualRate || !n || n <= 0) return 0;
   const r = (annualRate / 12) / 100;
@@ -28,35 +24,31 @@ function calculateRepaymentCapacity(accounts: LoanAccount[], reportDate: Date): 
 
   accounts.forEach(acc => {
     let emi = acc.emi.value;
-    
-    // Fallback: Estimate EMI if missing but sanctioned/rate/tenure exist
     if (emi <= 0) {
       emi = estimateEMI(acc.sanctionAmount.value, acc.interestRate.value, acc.tenure.value);
     }
-
     if (emi <= 0) return;
 
     const closedDateStr = acc.closedDate.value;
     const isClosed = !!closedDateStr;
 
-    if (!isClosed) {
+    if (!isClosed && acc.currentBalance.value > 0) {
       currentEMI += emi;
       weightedEMICapacity += emi;
     } else {
-      const closedDate = parseDate(closedDateStr);
-      const diffDays = getDiffDays(reportDate, closedDate);
-      const monthsAgo = diffDays / 30;
+      if (closedDateStr) {
+        const closedDate = parseDate(closedDateStr);
+        const diffDays = getDiffDays(reportDate, closedDate);
+        const monthsAgo = diffDays / 30;
 
-      // Only consider loans closed within last 24 months
-      if (monthsAgo >= 0 && monthsAgo <= 24) {
-        historicalEMI += emi;
-        
-        let weight = 0;
-        if (monthsAgo <= 6) weight = 1.0;
-        else if (monthsAgo <= 12) weight = 0.75;
-        else if (monthsAgo <= 24) weight = 0.50;
-
-        weightedEMICapacity += emi * weight;
+        if (monthsAgo >= 0 && monthsAgo <= 24) {
+          historicalEMI += emi;
+          let weight = 0;
+          if (monthsAgo <= 6) weight = 1.0;
+          else if (monthsAgo <= 12) weight = 0.75;
+          else if (monthsAgo <= 24) weight = 0.50;
+          weightedEMICapacity += emi * weight;
+        }
       }
     }
   });
@@ -80,7 +72,6 @@ function calculateEstimatedIncome(
 ): EstimatedIncome {
   const estimates: { min: number; max: number; method: string }[] = [];
 
-  // 1. Weighted EMI Based Method (FOIR 50-60%)
   if (repaymentCapacity.weightedEMICapacity > 0) {
     estimates.push({
       min: repaymentCapacity.estimatedIncome60,
@@ -89,7 +80,6 @@ function calculateEstimatedIncome(
     });
   }
 
-  // 2. Highest Active Personal Loan Eligibility Method (6-12 months income)
   let highestActivePL = 0;
   accounts.forEach(acc => {
     const isPL = acc.loanType.value.toLowerCase().includes('personal');
@@ -109,7 +99,6 @@ function calculateEstimatedIncome(
     });
   }
 
-  // 3. Credit Card Limit Method (Limit / 2)
   let highestCCLimit = 0;
   accounts.forEach(acc => {
     const isCC = acc.loanType.value.toLowerCase().includes('credit card');
@@ -126,17 +115,13 @@ function calculateEstimatedIncome(
     });
   }
 
-  // Average the estimates
   let finalMin = 0;
   let finalMax = 0;
-  const methodsUsed = estimates.map(e => e.method);
-
   if (estimates.length > 0) {
     finalMin = estimates.reduce((sum, e) => sum + e.min, 0) / estimates.length;
     finalMax = estimates.reduce((sum, e) => sum + e.max, 0) / estimates.length;
   }
 
-  // 4. Bureau Behaviour Method for Confidence
   let confidence: 'Low' | 'Medium' | 'High' = 'Medium';
   if (score && score > 750 && vintageMonths > 60) {
     confidence = 'High';
@@ -148,7 +133,7 @@ function calculateEstimatedIncome(
     min: Math.round(finalMin),
     max: Math.round(finalMax),
     confidence,
-    methodsUsed
+    methodsUsed: estimates.map(e => e.method)
   };
 }
 
@@ -159,16 +144,16 @@ export function calculateAnalysis(
   score: number | null = null
 ): CreditAnalysis {
   const referenceDate = parseDate(reportDateStr);
+  const twelveMonthsAgo = new Date(referenceDate);
+  twelveMonthsAgo.setFullYear(referenceDate.getFullYear() - 1);
 
   let totalEmi = 0;
   let totalOutstanding = 0;
   let totalSanctioned = 0;
   let unsecuredExposure = 0;
   let securedExposure = 0;
-  
   let activeLoanCount = 0;
   let closedLoanCount = 0;
-  
   let activePersonalLoans = 0;
   let activeGoldLoans = 0;
   let activeConsumerLoans = 0;
@@ -179,12 +164,8 @@ export function calculateAnalysis(
   let oldestDate: Date | null = null;
   let settlementRisk: 'Low' | 'Medium' | 'High' = 'Low';
 
-  const twelveMonthsAgo = new Date(referenceDate);
-  twelveMonthsAgo.setFullYear(referenceDate.getFullYear() - 1);
-
   accounts.forEach(acc => {
     const bal = acc.currentBalance.value;
-    const emiValue = acc.emi.value;
     const sanction = acc.sanctionAmount.value;
     const type = acc.loanType.value.toLowerCase();
     const status = acc.accountStatus.value.toLowerCase();
@@ -196,44 +177,33 @@ export function calculateAnalysis(
     }
 
     const isActive = !closedDateStr && bal > 0;
-    const isClosed = !!closedDateStr || bal <= 0;
-
     if (isActive) {
       activeLoanCount++;
-      totalEmi += emiValue;
+      totalEmi += acc.emi.value;
       totalOutstanding += bal;
-      totalSanctioned += sanction;
-
       if (type.includes('personal')) activePersonalLoans++;
       if (type.includes('gold')) activeGoldLoans++;
       if (type.includes('consumer')) activeConsumerLoans++;
       if (type.includes('auto') || type.includes('car')) activeAutoLoans++;
-
-      if (type.includes('personal') || type.includes('credit card') || type.includes('consumer') || type.includes('unsecured')) {
+      if (type.includes('personal') || type.includes('credit card') || type.includes('consumer')) {
         unsecuredExposure += bal;
       } else {
         securedExposure += bal;
       }
-    } else if (isClosed) {
+    } else {
       closedLoanCount++;
-      totalSanctioned += sanction;
     }
+    totalSanctioned += sanction;
 
     acc.dpdHistory.forEach(record => {
-      if (record.dpd === 'XXX' || !record.dpd) return;
-      
       const val = parseInt(record.dpd);
       if (!isNaN(val)) {
         if (val > maxDpd) maxDpd = val;
-        
-        if (record.month) {
-          const [m, y] = record.month.split('-').map(Number);
-          const fullYear = y < 50 ? 2000 + y : 1900 + y;
-          const recordDate = new Date(fullYear, m - 1);
-          
-          if (recordDate >= twelveMonthsAgo && recordDate <= referenceDate) {
-            if (val > dpdLast12Months) dpdLast12Months = val;
-          }
+        const [m, y] = record.month.split('-').map(Number);
+        const fullYear = y < 50 ? 2000 + y : 1900 + y;
+        const recordDate = new Date(fullYear, m - 1);
+        if (recordDate >= twelveMonthsAgo && recordDate <= referenceDate) {
+          if (val > dpdLast12Months) dpdLast12Months = val;
         }
       }
     });
@@ -247,9 +217,7 @@ export function calculateAnalysis(
     }
   });
 
-  const vintageMonthsTotal = oldestDate 
-    ? Math.floor(getDiffDays(referenceDate, oldestDate) / 30) 
-    : 0;
+  const vintageMonthsTotal = oldestDate ? Math.floor(getDiffDays(referenceDate, oldestDate) / 30) : 0;
 
   const enquiryBuckets = {
     total: enquiries.length,
@@ -259,13 +227,7 @@ export function calculateAnalysis(
     last12Months: 0,
     last24Months: 0,
     last36Months: 0,
-    typeCounts: {
-      personalLoan: 0,
-      creditCard: 0,
-      autoLoan: 0,
-      consumerLoan: 0,
-      other: 0,
-    },
+    typeCounts: { personalLoan: 0, creditCard: 0, autoLoan: 0, consumerLoan: 0, other: 0 },
     recentDate: enquiries.length > 0 ? enquiries[0].date.value : null
   };
 
@@ -273,7 +235,6 @@ export function calculateAnalysis(
     const eDate = parseDate(e.date.value);
     const diffDays = getDiffDays(referenceDate, eDate);
     const purpose = e.purpose.value.toLowerCase();
-
     if (diffDays >= 0) {
       if (diffDays <= 30) enquiryBuckets.last1Month++;
       if (diffDays <= 90) enquiryBuckets.last3Months++;
@@ -282,7 +243,6 @@ export function calculateAnalysis(
       if (diffDays <= 730) enquiryBuckets.last24Months++;
       if (diffDays <= 1095) enquiryBuckets.last36Months++;
     }
-
     if (purpose.includes('personal')) enquiryBuckets.typeCounts.personalLoan++;
     else if (purpose.includes('credit card')) enquiryBuckets.typeCounts.creditCard++;
     else if (purpose.includes('auto') || purpose.includes('car')) enquiryBuckets.typeCounts.autoLoan++;
@@ -290,15 +250,28 @@ export function calculateAnalysis(
     else enquiryBuckets.typeCounts.other++;
   });
 
+  const getRisk = (val: number) => val > 90 ? 'Very High' : val > 30 ? 'High' : val > 0 ? 'Medium' : 'Low';
+  const historicalRisk = getRisk(maxDpd);
+  const recentRisk = getRisk(dpdLast12Months);
+
+  let recoveryTrend: CreditAnalysis['recoveryTrend'] = 'No Major Delinquency';
+  if (maxDpd > 90) {
+    recoveryTrend = dpdLast12Months === 0 ? 'Recovered Borrower' : dpdLast12Months > 30 ? 'Ongoing Delinquency' : 'Recovering';
+  } else if (dpdLast12Months > maxDpd && dpdLast12Months > 0) {
+    recoveryTrend = 'Deteriorating';
+  }
+
   const l12Enq = enquiryBuckets.last12Months;
-  const enquiryRisk = l12Enq > 25 ? 'High' : l12Enq > 15 ? 'Medium' : 'Low';
+  const enquiryRisk = l12Enq > 25 ? 'Very High' : l12Enq > 15 ? 'High' : l12Enq > 5 ? 'Medium' : 'Low';
   
   const repaymentCapacity = calculateRepaymentCapacity(accounts, referenceDate);
   const estimatedIncome = calculateEstimatedIncome(repaymentCapacity, accounts, score, vintageMonthsTotal);
 
   return {
     foir: estimatedIncome.max > 0 ? (totalEmi / estimatedIncome.max) * 100 : 0,
-    dpdRisk: dpdLast12Months >= 90 ? 'High' : dpdLast12Months >= 31 ? 'Medium' : 'Low',
+    historicalRisk,
+    recentRisk,
+    recoveryTrend,
     enquiryRisk,
     settlementRisk,
     vintage: vintageMonthsTotal,
@@ -318,6 +291,7 @@ export function calculateAnalysis(
     securedExposure,
     enquiryAnalysis: enquiryBuckets,
     estimatedIncome,
-    repaymentCapacity
+    repaymentCapacity,
+    systemConfidence: 0 // Will be set by engine
   };
 }

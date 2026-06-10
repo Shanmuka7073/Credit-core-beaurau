@@ -19,10 +19,7 @@ export class ReportEngine {
   }
 
   private static normalizeText(text: string): string {
-    return text
-      .replace(/\s+/g, ' ') 
-      .replace(/[\u2010-\u2015]/g, '-')
-      .trim();
+    return text.replace(/\s+/g, ' ').replace(/[\u2010-\u2015]/g, '-').trim();
   }
 
   private static determineBureau(text: string): ExtractedReport['bureau'] {
@@ -35,11 +32,11 @@ export class ReportEngine {
 
   private static extractAccounts(text: string): LoanAccount[] {
     const accounts: LoanAccount[] = [];
-    const accountBlockRegex = new RegExp(PATTERNS.ACCOUNTS.BLOCK_SPLITTER.source, 'gi');
+    const accountBlockRegex = /ACCOUNT DATES AMOUNTS STATUS([\s\S]*?)(?=ACCOUNT DATES AMOUNTS STATUS|ENQUIRIES:|END OF REPORT)/gi;
     let match;
     
     while ((match = accountBlockRegex.exec(text)) !== null) {
-      const block = match[1] || match[0];
+      const block = match[1];
       
       const inst = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_INSTITUTION);
       const type = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_TYPE);
@@ -58,13 +55,15 @@ export class ReportEngine {
       const freq = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_PMT_FREQ);
 
       const dpdHistory: DpdRecord[] = [];
-      const dpdRegex = new RegExp(PATTERNS.ACCOUNTS.DPD_CAPTURE.source, 'g');
-      let dpdMatch;
-      while ((dpdMatch = dpdRegex.exec(block)) !== null) {
-        dpdHistory.push({
-          dpd: dpdMatch[1],
-          month: dpdMatch[2]
-        });
+      // Targeted extraction for DPD/Asset Class section only
+      const dpdSectionMatch = block.match(/DAYS PAST DUE\/ASSET CLASSIFICATION\s*(.*?)\s*(?=ADDRESS|$)/i);
+      if (dpdSectionMatch) {
+        const dpdSection = dpdSectionMatch[1];
+        const dpdRegex = /((?:\d{3}|XXX))\s*(\d{2}-\d{2})/g;
+        let dpdMatch;
+        while ((dpdMatch = dpdRegex.exec(dpdSection)) !== null) {
+          dpdHistory.push({ dpd: dpdMatch[1], month: dpdMatch[2] });
+        }
       }
 
       if (inst.value || type.value || balStr.value) {
@@ -85,20 +84,17 @@ export class ReportEngine {
           tenure: { value: tenure.value ? parseInt(tenure.value) : null, confidence: tenure.confidence },
           paymentFrequency: { value: freq.value, confidence: freq.confidence },
           accountStatus: { value: status.value || 'Active', confidence: status.confidence },
-          dpdHistory,
-          dpdStrings: dpdHistory.map(d => d.dpd)
+          dpdHistory
         });
       }
     }
-
     return accounts;
   }
 
   private static extractEnquiries(text: string): Enquiry[] {
     const enquiries: Enquiry[] = [];
-    const rowRegex = new RegExp(PATTERNS.ENQUIRIES.ROW.source, 'gi');
+    const rowRegex = /([A-Z0-9\s&.,\-]{3,50})\s+(\d{2}-\d{2}-\d{4})\s+([A-Z \-]+)\s+([\d,]+|-)/gi;
     let match;
-
     while ((match = rowRegex.exec(text)) !== null) {
       enquiries.push({
         institutionName: { value: match[1].trim(), confidence: 90 },
@@ -107,8 +103,6 @@ export class ReportEngine {
         amount: { value: this.parseAmount(match[4]), confidence: 90 }
       });
     }
-
-    // Sort by date descending
     return enquiries.sort((a, b) => {
       const dateA = a.date.value.split('-').reverse().join('-');
       const dateB = b.date.value.split('-').reverse().join('-');
@@ -119,7 +113,6 @@ export class ReportEngine {
   public static async processText(text: string, source: ExtractedReport['source']): Promise<ExtractedReport> {
     const normalizedText = this.normalizeText(text);
     const bureau = this.determineBureau(normalizedText);
-    
     const reportDateRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.REPORT_DATE);
     const reportDateStr = reportDateRes.value || new Date().toLocaleDateString('en-IN');
 
@@ -135,17 +128,24 @@ export class ReportEngine {
 
     const accounts = this.extractAccounts(normalizedText);
     const enquiries = this.extractEnquiries(normalizedText);
-
     const scoreRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.SCORE);
-    const totalOverdueRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.OVERDUE);
-    const zeroBalanceRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.ZERO_BALANCE);
-    const highCreditRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.HIGH_CREDIT);
-    const currentOutstandingRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.CURRENT_BALANCE);
-    const recentAccRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.RECENT_ACCOUNT);
-    const oldestAccRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.OLDEST_ACCOUNT);
-    const totalEnqRes = this.extractValue(normalizedText, PATTERNS.ENQUIRIES.COUNT);
     
-    const analysis = calculateAnalysis(accounts, enquiries, reportDateStr);
+    const analysis = calculateAnalysis(accounts, enquiries, reportDateStr, parseInt(scoreRes.value));
+
+    // Calculate system accuracy (Confidence Metric)
+    let totalFields = 0;
+    let extractedFields = 0;
+    const checkObj = (obj: any) => {
+      Object.values(obj).forEach((v: any) => {
+        if (v && typeof v === 'object' && 'confidence' in v) {
+          totalFields++;
+          if (v.value !== null && v.value !== '') extractedFields++;
+        }
+      });
+    };
+    checkObj(applicant);
+    checkObj(scoreRes);
+    analysis.systemConfidence = totalFields > 0 ? Math.round((extractedFields / totalFields) * 100) : 0;
 
     const summary: CreditSummary = {
       score: { value: parseInt(scoreRes.value) || null, confidence: scoreRes.confidence },
@@ -153,20 +153,15 @@ export class ReportEngine {
       totalAccounts: { value: accounts.length, confidence: 100 },
       activeAccounts: { value: analysis.activeLoanCount, confidence: 100 },
       closedAccounts: { value: analysis.closedLoanCount, confidence: 100 },
-      writtenOffAccounts: { value: 0, confidence: 100 }, // Deprecated for analysis settlement risk
+      writtenOffAccounts: { value: 0, confidence: 100 },
       settledAccounts: { value: 0, confidence: 100 },
-      totalOverdue: { value: this.parseAmount(totalOverdueRes.value), confidence: totalOverdueRes.confidence },
-      zeroBalanceAccounts: { value: parseInt(zeroBalanceRes.value) || 0, confidence: zeroBalanceRes.confidence },
-      highCreditAmount: { value: this.parseAmount(highCreditRes.value), confidence: highCreditRes.confidence },
-      currentOutstanding: { value: this.parseAmount(currentOutstandingRes.value), confidence: currentOutstandingRes.confidence },
-      recentAccountDate: { value: recentAccRes.value, confidence: recentAccRes.confidence },
-      oldestAccountDate: { value: oldestAccRes.value, confidence: oldestAccRes.confidence }
+      totalOverdue: { value: this.parseAmount(this.extractValue(normalizedText, PATTERNS.SUMMARY.OVERDUE).value), confidence: 90 },
+      zeroBalanceAccounts: { value: parseInt(this.extractValue(normalizedText, PATTERNS.SUMMARY.ZERO_BALANCE).value) || 0, confidence: 90 },
+      highCreditAmount: { value: this.parseAmount(this.extractValue(normalizedText, PATTERNS.SUMMARY.HIGH_CREDIT).value), confidence: 90 },
+      currentOutstanding: { value: this.parseAmount(this.extractValue(normalizedText, PATTERNS.SUMMARY.CURRENT_BALANCE).value), confidence: 90 },
+      recentAccountDate: { value: this.extractValue(normalizedText, PATTERNS.SUMMARY.RECENT_ACCOUNT).value, confidence: 90 },
+      oldestAccountDate: { value: this.extractValue(normalizedText, PATTERNS.SUMMARY.OLDEST_ACCOUNT).value, confidence: 90 }
     };
-
-    // Patch total enquiry count from summary if the table parse was incomplete
-    if (totalEnqRes.value && parseInt(totalEnqRes.value) > analysis.enquiryAnalysis.total) {
-      analysis.enquiryAnalysis.total = parseInt(totalEnqRes.value);
-    }
 
     return {
       applicant,

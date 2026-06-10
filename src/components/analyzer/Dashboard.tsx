@@ -4,7 +4,7 @@
 import React, { useState, useMemo } from 'react';
 import { ExtractedReport } from '@/lib/types/report';
 import { Card } from '@/components/ui/card';
-import { Shield, Landmark, History, AlertCircle, Download, Code, PieChart, TrendingUp, Wallet, CheckCircle2, Zap } from 'lucide-react';
+import { Shield, Landmark, History, AlertCircle, Download, Code, PieChart, TrendingUp, Wallet, CheckCircle2, Zap, Target, Activity } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -23,12 +23,13 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
 
   const estimatedIncome = report.analysis.estimatedIncome;
   const cap = report.analysis.repaymentCapacity;
+  const analysis = report.analysis;
 
   const foirValue = useMemo(() => {
     const income = manualIncome || estimatedIncome.max;
     if (income <= 0) return 0;
-    return (report.analysis.totalEmi / income) * 100;
-  }, [manualIncome, estimatedIncome.max, report.analysis.totalEmi]);
+    return (analysis.totalEmi / income) * 100;
+  }, [manualIncome, estimatedIncome.max, analysis.totalEmi]);
 
   const downloadJson = () => {
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(report, null, 2));
@@ -40,7 +41,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
     downloadAnchorNode.remove();
   };
 
-  const ea = report.analysis.enquiryAnalysis;
+  const ea = analysis.enquiryAnalysis;
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-700">
@@ -53,15 +54,19 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           </p>
         </div>
         <div className="flex gap-3 w-full md:w-auto">
+          <div className="flex flex-col items-end px-4 py-1.5 rounded-lg bg-card border border-border shadow-sm">
+            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">System Accuracy</span>
+            <span className="text-lg font-headline font-bold text-primary">{analysis.systemConfidence}%</span>
+          </div>
           <button 
             onClick={onReset}
-            className="flex-1 md:flex-none px-4 py-2 rounded-lg border border-border bg-card text-foreground hover:bg-muted transition-colors text-sm font-medium shadow-sm"
+            className="px-4 py-2 rounded-lg border border-border bg-card text-foreground hover:bg-muted transition-colors text-sm font-medium shadow-sm"
           >
             New Upload
           </button>
           <button 
             onClick={downloadJson}
-            className="flex-1 md:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors text-sm font-medium shadow-md"
+            className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors text-sm font-medium shadow-md"
           >
             <Download className="w-4 h-4" />
             Download Data
@@ -83,56 +88,44 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
 
         <Card className="bento-card flex flex-col justify-between">
           <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Likely Monthly Income Range</p>
-            <Wallet className="w-4 h-4 text-accent" />
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Historical Peak DPD</p>
+            <History className="w-4 h-4 text-primary" />
           </div>
           <div className="mt-4">
-            <div className="text-xl font-headline font-bold text-foreground">
-              ₹{estimatedIncome.min.toLocaleString()} - ₹{estimatedIncome.max.toLocaleString()}
-            </div>
-            <p className="text-[10px] text-muted-foreground mt-1 flex items-center gap-1">
-              Confidence: 
-              <span className={cn(
-                "font-bold",
-                estimatedIncome.confidence === 'High' ? "text-green-500" : estimatedIncome.confidence === 'Medium' ? "text-yellow-500" : "text-destructive"
-              )}>
-                {estimatedIncome.confidence}
-              </span>
+            <div className="text-4xl font-headline font-bold text-foreground">{analysis.maxDpd}</div>
+            <p className={cn("text-[10px] font-bold mt-1 uppercase", 
+              analysis.historicalRisk === 'Low' ? 'text-green-500' : 'text-destructive'
+            )}>
+              {analysis.historicalRisk} Risk Profiling
             </p>
           </div>
         </Card>
 
         <Card className="bento-card flex flex-col justify-between">
           <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Enquiry Velocity</p>
-            <TrendingUp className="w-4 h-4 text-accent" />
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Recent 12M DPD</p>
+            <Activity className="w-4 h-4 text-accent" />
           </div>
           <div className="mt-4">
-            <div className="text-3xl font-headline font-bold">{ea.total}</div>
-            <p className="text-[10px] text-muted-foreground mt-1">
-              <span className="text-accent font-bold">{ea.last1Month} in 30 days</span> • {ea.last12Months} in 12m
+            <div className="text-4xl font-headline font-bold text-foreground">{analysis.dpdLast12Months}</div>
+            <p className={cn("text-[10px] font-bold mt-1 uppercase", 
+              analysis.recentRisk === 'Low' ? 'text-green-500' : 'text-destructive'
+            )}>
+              {analysis.recentRisk} Risk Window
             </p>
           </div>
         </Card>
 
-        <Card className="bento-card flex flex-col justify-between">
+        <Card className="bento-card flex flex-col justify-between bg-accent/5 border-accent/20">
           <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">DPD Analysis</p>
-            <AlertCircle className="w-4 h-4 text-destructive" />
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Recovery Trend</p>
+            <Target className="w-4 h-4 text-accent" />
           </div>
-          <div className="mt-4 space-y-2">
-            <div className="flex justify-between items-end">
-              <div>
-                <p className="text-[8px] uppercase font-bold text-muted-foreground">Historical Peak</p>
-                <div className="text-2xl font-headline font-bold">{report.analysis.maxDpd}</div>
-              </div>
-              <div className="text-right">
-                <p className="text-[8px] uppercase font-bold text-muted-foreground">Recent (12M)</p>
-                <div className={cn("text-2xl font-headline font-bold", report.analysis.dpdLast12Months > 30 ? "text-destructive" : "text-foreground")}>
-                  {report.analysis.dpdLast12Months}
-                </div>
-              </div>
-            </div>
+          <div className="mt-4">
+            <div className="text-lg font-headline font-bold text-foreground leading-tight">{analysis.recoveryTrend}</div>
+            <p className="text-[10px] text-muted-foreground mt-2">
+              Based on Historic vs Recent servicing delta.
+            </p>
           </div>
         </Card>
       </div>
@@ -158,7 +151,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                 onChange={(e) => setManualIncome(Number(e.target.value))}
                 className="bg-muted/30 border-border"
               />
-              <p className="text-[10px] text-muted-foreground">Leave blank to use bureau estimate.</p>
             </div>
 
             <div className="pt-4 border-t border-border">
@@ -175,11 +167,11 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
               <div className="mt-4 space-y-2">
                 <div className="flex justify-between text-[10px] uppercase font-bold text-muted-foreground">
                   <span>Total EMI Obligation</span>
-                  <span className="text-foreground">₹{report.analysis.totalEmi.toLocaleString()}</span>
+                  <span className="text-foreground">₹{analysis.totalEmi.toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between text-[10px] uppercase font-bold text-muted-foreground">
                   <span>Active Personal Loans</span>
-                  <span className="text-foreground">{report.analysis.activePersonalLoans}</span>
+                  <span className="text-foreground">{analysis.activePersonalLoans}</span>
                 </div>
               </div>
             </div>
@@ -282,7 +274,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                       </TableCell>
                       <TableCell className="text-right">
                         <p className="text-[11px] font-bold text-accent">₹{acc.emi.value.toLocaleString()}</p>
-                        <p className="text-[9px] text-muted-foreground">{acc.interestRate.value ? `${acc.interestRate.value}%` : 'No Rate'}</p>
                       </TableCell>
                       <TableCell className="text-center">
                         <Badge variant={acc.closedDate.value || acc.currentBalance.value <= 0 ? 'secondary' : 'outline'} className="text-[9px] px-2 py-0">
@@ -312,6 +303,20 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
 
         <TabsContent value="enquiries">
            <Card className="bento-card p-0 overflow-hidden">
+             <div className="grid grid-cols-2 md:grid-cols-5 gap-4 p-4 bg-muted/20 border-b">
+               {[
+                 { label: "1 Month", val: ea.last1Month },
+                 { label: "3 Months", val: ea.last3Months },
+                 { label: "6 Months", val: ea.last6Months },
+                 { label: "12 Months", val: ea.last12Months },
+                 { label: "36 Months", val: ea.last36Months },
+               ].map((b, i) => (
+                 <div key={i} className="flex flex-col">
+                   <span className="text-[10px] uppercase font-bold text-muted-foreground">{b.label}</span>
+                   <span className="text-lg font-bold">{b.val}</span>
+                 </div>
+               ))}
+             </div>
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
@@ -349,19 +354,19 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                  <div className="space-y-4">
                     <div className="flex justify-between items-center py-2 border-b">
                        <span className="text-xs text-muted-foreground uppercase font-bold">Credit Vintage</span>
-                       <span className="text-sm font-bold">{Math.floor(report.analysis.vintage / 12)}Y {report.analysis.vintage % 12}M</span>
+                       <span className="text-sm font-bold">{Math.floor(analysis.vintage / 12)}Y {analysis.vintage % 12}M</span>
                     </div>
                     <div className="flex justify-between items-center py-2 border-b">
                        <span className="text-xs text-muted-foreground uppercase font-bold">Total Sanctioned</span>
-                       <span className="text-sm font-bold">₹{report.analysis.totalSanctioned.toLocaleString()}</span>
+                       <span className="text-sm font-bold">₹{analysis.totalSanctioned.toLocaleString()}</span>
                     </div>
                     <div className="flex justify-between items-center py-2 border-b">
                        <span className="text-xs text-muted-foreground uppercase font-bold">Total Outstanding</span>
-                       <span className="text-sm font-bold">₹{report.analysis.totalOutstanding.toLocaleString()}</span>
+                       <span className="text-sm font-bold">₹{analysis.totalOutstanding.toLocaleString()}</span>
                     </div>
                     <div className="flex justify-between items-center py-2 border-b">
                        <span className="text-xs text-muted-foreground uppercase font-bold">Unsecured Exp.</span>
-                       <span className="text-sm font-bold text-orange-500">₹{report.analysis.unsecuredExposure.toLocaleString()}</span>
+                       <span className="text-sm font-bold text-orange-500">₹{analysis.unsecuredExposure.toLocaleString()}</span>
                     </div>
                  </div>
               </Card>
@@ -373,14 +378,15 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                  </h3>
                  <div className="space-y-3">
                     <div className="flex justify-between items-center p-3 rounded-lg bg-muted/20">
-                      <span className="text-xs font-bold uppercase tracking-wider">DPD Peak (Historical)</span>
-                      <Badge variant={report.analysis.maxDpd === 0 ? 'outline' : 'destructive'} className="text-[10px]">
-                        {report.analysis.maxDpd} DPD
-                      </Badge>
+                      <span className="text-xs font-bold uppercase tracking-wider">DPD (Peak vs Recent)</span>
+                      <div className="flex gap-2">
+                        <Badge variant="destructive" className="text-[10px]">{analysis.maxDpd} Peak</Badge>
+                        <Badge variant={analysis.dpdLast12Months === 0 ? 'outline' : 'destructive'} className="text-[10px]">{analysis.dpdLast12Months} 12M</Badge>
+                      </div>
                     </div>
                     {[
-                       { label: "Enquiry Velocity", value: report.analysis.enquiryRisk },
-                       { label: "Settlement Risk", value: report.analysis.settlementRisk },
+                       { label: "Enquiry Velocity", value: analysis.enquiryRisk },
+                       { label: "Settlement Risk", value: analysis.settlementRisk },
                     ].map((risk, i) => (
                        <div key={i} className="flex justify-between items-center p-3 rounded-lg bg-muted/20">
                           <span className="text-xs font-bold uppercase tracking-wider">{risk.label}</span>
