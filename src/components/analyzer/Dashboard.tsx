@@ -4,7 +4,7 @@
 import React, { useState, useMemo } from 'react';
 import { ExtractedReport } from '@/lib/types/report';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Shield, User, Landmark, History, AlertCircle, FileText, Download, Code, PieChart, Info, IndianRupee, Percent, Clock, Briefcase, Calendar, Phone, Mail, MapPin } from 'lucide-react';
+import { Shield, User, Landmark, History, AlertCircle, FileText, Download, Code, PieChart, Info, IndianRupee, Percent, Clock, Briefcase, Calendar, Phone, Mail, MapPin, TrendingUp, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -44,6 +44,8 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
       {confidence}%
     </span>
   );
+
+  const ea = report.analysis.enquiryAnalysis;
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-700">
@@ -86,24 +88,26 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
 
         <Card className="bento-card flex flex-col justify-between">
           <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Total Monthly EMI</p>
-            <IndianRupee className="w-4 h-4 text-accent" />
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Enquiry Insights</p>
+            <TrendingUp className="w-4 h-4 text-accent" />
           </div>
           <div className="mt-4">
-            <div className="text-3xl font-headline font-bold">₹{report.analysis.totalEmi.toLocaleString()}</div>
-            <p className="text-[10px] text-muted-foreground mt-1">Sum of all extracted EMI fields</p>
+            <div className="text-3xl font-headline font-bold">{ea.total}</div>
+            <p className="text-[10px] text-muted-foreground mt-1">
+              <span className="text-accent font-bold">{ea.last1Month} in 30 days</span> • {ea.last12Months} in 12m
+            </p>
           </div>
         </Card>
 
         <Card className="bento-card flex flex-col justify-between">
           <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Accounts Distribution</p>
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Active Accounts</p>
             <PieChart className="w-4 h-4 text-muted-foreground" />
           </div>
           <div className="mt-4 grid grid-cols-2 gap-2">
             <div>
               <p className="text-xl font-bold text-green-500">{report.summary.activeAccounts.value}</p>
-              <p className="text-[9px] uppercase font-bold text-muted-foreground">Active</p>
+              <p className="text-[9px] uppercase font-bold text-muted-foreground">Open</p>
             </div>
             <div>
               <p className="text-xl font-bold text-muted-foreground">{report.summary.closedAccounts.value}</p>
@@ -114,14 +118,14 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
 
         <Card className="bento-card flex flex-col justify-between">
           <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Total Overdue</p>
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Max DPD</p>
             <AlertCircle className="w-4 h-4 text-destructive" />
           </div>
           <div className="mt-4">
-            <div className={cn("text-3xl font-headline font-bold", report.summary.totalOverdue.value > 0 ? "text-destructive" : "text-foreground")}>
-              ₹{report.summary.totalOverdue.value.toLocaleString()}
+            <div className={cn("text-3xl font-headline font-bold", report.analysis.maxDpd > 30 ? "text-destructive" : "text-foreground")}>
+              {report.analysis.maxDpd}
             </div>
-            <p className="text-[10px] text-muted-foreground mt-1">Aggregated overdue across summary</p>
+            <p className="text-[10px] text-muted-foreground mt-1">Highest days past due found</p>
           </div>
         </Card>
       </div>
@@ -131,9 +135,9 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           <div className="space-y-2">
             <h3 className="font-headline font-bold flex items-center gap-2">
               <Landmark className="w-4 h-4 text-primary" />
-              FOIR Underwriting
+              Underwriting FOIR
             </h3>
-            <p className="text-xs text-muted-foreground">Calculate Fixed Obligation to Income Ratio for loan eligibility.</p>
+            <p className="text-xs text-muted-foreground">Calculate Fixed Obligation to Income Ratio.</p>
           </div>
           
           <div className="space-y-4">
@@ -151,7 +155,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
 
             <div className="pt-4 border-t border-border">
               <div className="flex justify-between items-end mb-2">
-                <span className="text-sm font-medium">Underwriting FOIR</span>
+                <span className="text-sm font-medium">FOIR Result</span>
                 <span className={cn(
                   "text-xl font-bold font-headline",
                   foirValue > 50 ? "text-destructive" : foirValue > 40 ? "text-yellow-500" : "text-green-500"
@@ -160,9 +164,16 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                 </span>
               </div>
               <Progress value={foirValue} className="h-2" />
-              <p className="text-[10px] text-muted-foreground mt-3 leading-relaxed">
-                Eligibility Guideline: FOIR &lt; 40% is ideal. &gt; 50% usually leads to rejection.
-              </p>
+              <div className="mt-4 space-y-2">
+                <div className="flex justify-between text-[10px] uppercase font-bold text-muted-foreground">
+                  <span>Total EMI Obligation</span>
+                  <span className="text-foreground">₹{report.analysis.totalEmi.toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between text-[10px] uppercase font-bold text-muted-foreground">
+                  <span>Active Personal Loans</span>
+                  <span className="text-foreground">{report.analysis.activePersonalLoans}</span>
+                </div>
+              </div>
             </div>
           </div>
         </Card>
@@ -170,44 +181,44 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
         <Card className="md:col-span-2 bento-card">
           <div className="flex items-center justify-between mb-6">
             <h3 className="font-headline font-bold flex items-center gap-2 text-foreground">
-              <User className="w-4 h-4 text-accent" />
-              Applicant Identity
+              <TrendingUp className="w-4 h-4 text-accent" />
+              Enquiry Velocity
             </h3>
+            <Badge variant="outline" className="text-[10px]">{ea.total} Total Enquiries</Badge>
           </div>
           
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
             {[
-              { label: "Full Name", val: report.applicant.name.value, conf: report.applicant.name.confidence, icon: User },
-              { label: "PAN Number", val: report.applicant.pan.value, conf: report.applicant.pan.confidence, icon: Shield },
-              { label: "Date of Birth", val: report.applicant.dob.value, conf: report.applicant.dob.confidence, icon: Calendar },
-              { label: "Mobile", val: report.applicant.mobile.value, conf: report.applicant.mobile.confidence, icon: Phone },
-              { label: "Gender", val: report.applicant.gender.value, conf: report.applicant.gender.confidence, icon: User },
-              { label: "Email", val: report.applicant.email.value, conf: report.applicant.email.confidence, icon: Mail },
-            ].map((item, i) => (
-              <div key={i} className="flex justify-between items-center p-3 rounded-lg bg-muted/20 border border-border/50 hover:bg-muted/30 transition-colors">
-                <div className="flex items-center gap-3">
-                  <div className="p-1.5 rounded bg-background">
-                    <item.icon className="w-3.5 h-3.5 text-muted-foreground" />
-                  </div>
-                  <div className="space-y-0.5">
-                    <p className="text-[9px] uppercase font-bold text-muted-foreground">{item.label}</p>
-                    <p className="text-xs font-semibold">{item.val || 'Not Found'}</p>
-                  </div>
-                </div>
-                {item.val && <ConfidenceBadge confidence={item.conf} />}
+              { label: "Last 30 Days", val: ea.last1Month, color: "text-accent" },
+              { label: "Last 3 Months", val: ea.last3Months, color: "text-foreground" },
+              { label: "Last 6 Months", val: ea.last6Months, color: "text-foreground" },
+              { label: "Last 12 Months", val: ea.last12Months, color: "text-foreground" },
+              { label: "Last 24 Months", val: ea.last24Months, color: "text-foreground" },
+              { label: "Last 36 Months", val: ea.last36Months, color: "text-muted-foreground" },
+            ].map((bucket, i) => (
+              <div key={i} className="p-3 rounded-lg bg-muted/20 border border-border/50">
+                <p className="text-[9px] uppercase font-bold text-muted-foreground">{bucket.label}</p>
+                <p className={cn("text-xl font-bold mt-1", bucket.color)}>{bucket.val}</p>
               </div>
             ))}
           </div>
-          <div className="mt-4 p-3 rounded-lg bg-muted/20 border border-border/50">
-             <div className="flex items-start gap-3">
-                <div className="p-1.5 rounded bg-background mt-1">
-                  <MapPin className="w-3.5 h-3.5 text-muted-foreground" />
+
+          <div className="mt-6 pt-6 border-t border-border">
+            <h4 className="text-[10px] uppercase font-bold text-muted-foreground mb-3 tracking-widest">Enquiry Type Distribution</h4>
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              {[
+                { label: "Personal", val: ea.typeCounts.personalLoan },
+                { label: "Credit Card", val: ea.typeCounts.creditCard },
+                { label: "Auto", val: ea.typeCounts.autoLoan },
+                { label: "Consumer", val: ea.typeCounts.consumerLoan },
+                { label: "Other", val: ea.typeCounts.other },
+              ].map((type, i) => (
+                <div key={i} className="text-center">
+                  <p className="text-lg font-bold">{type.val}</p>
+                  <p className="text-[8px] uppercase font-bold text-muted-foreground">{type.label}</p>
                 </div>
-                <div className="space-y-0.5">
-                  <p className="text-[9px] uppercase font-bold text-muted-foreground">Primary Address</p>
-                  <p className="text-xs font-medium leading-relaxed">{report.applicant.address.value || 'Address not extracted'}</p>
-                </div>
-             </div>
+              ))}
+            </div>
           </div>
         </Card>
       </div>
@@ -215,9 +226,9 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
       <Tabs defaultValue="loans" className="w-full">
         <TabsList className="bg-card border mb-6 h-auto p-1">
           <TabsTrigger value="loans" className="px-6 py-2">Accounts ({report.accounts.length})</TabsTrigger>
-          <TabsTrigger value="enquiries" className="px-6 py-2">Enquiries ({report.enquiries.length})</TabsTrigger>
-          <TabsTrigger value="analysis" className="px-6 py-2">Risk Analysis</TabsTrigger>
-          <TabsTrigger value="raw" className="px-6 py-2">Raw Text</TabsTrigger>
+          <TabsTrigger value="enquiries" className="px-6 py-2">Enquiry List ({report.enquiries.length})</TabsTrigger>
+          <TabsTrigger value="underwriting" className="px-6 py-2">Underwriting</TabsTrigger>
+          <TabsTrigger value="raw" className="px-6 py-2">Audit Log</TabsTrigger>
         </TabsList>
 
         <TabsContent value="loans">
@@ -230,7 +241,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                     <TableHead className="text-[11px] font-bold text-center">Dates</TableHead>
                     <TableHead className="text-[11px] font-bold text-right">Balance</TableHead>
                     <TableHead className="text-[11px] font-bold text-right">EMI</TableHead>
-                    <TableHead className="text-[11px] font-bold text-center">Tenure</TableHead>
                     <TableHead className="text-[11px] font-bold text-center">Status</TableHead>
                     <TableHead className="text-[11px] font-bold">DPD History</TableHead>
                   </TableRow>
@@ -260,13 +270,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                       </TableCell>
                       <TableCell className="text-right">
                         <p className="text-[11px] font-bold text-accent">₹{acc.emi.value.toLocaleString()}</p>
-                        <p className="text-[9px] text-muted-foreground">{acc.paymentFrequency.value || 'Monthly'}</p>
-                      </TableCell>
-                      <TableCell className="text-center">
-                         <div className="space-y-0.5">
-                           <p className="text-[11px] font-semibold">{acc.tenure.value || '-'} Mo</p>
-                           <p className="text-[10px] text-muted-foreground">{acc.interestRate.value ? `${acc.interestRate.value}%` : '-'}</p>
-                         </div>
+                        <p className="text-[9px] text-muted-foreground">{acc.interestRate.value ? `${acc.interestRate.value}%` : 'No Rate'}</p>
                       </TableCell>
                       <TableCell className="text-center">
                         <Badge variant={acc.accountStatus.value.toLowerCase().includes('active') ? 'outline' : 'secondary'} className="text-[9px] px-2 py-0">
@@ -284,7 +288,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                               <span className="opacity-60">{d.month}</span>
                             </div>
                           ))}
-                          {acc.dpdHistory.length > 6 && <span className="text-[8px] text-muted-foreground">+{acc.dpdHistory.length - 6}</span>}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -312,14 +315,16 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                     <TableRow key={idx}>
                       <TableCell className="text-xs font-medium">{enq.date.value}</TableCell>
                       <TableCell className="text-xs font-bold">{enq.institutionName.value}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{enq.purpose.value}</TableCell>
-                      <TableCell className="text-xs font-bold text-right">₹{enq.amount.value.toLocaleString()}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground uppercase">{enq.purpose.value}</TableCell>
+                      <TableCell className="text-xs font-bold text-right">
+                        {enq.amount.value > 0 ? `₹${enq.amount.value.toLocaleString()}` : '-'}
+                      </TableCell>
                     </TableRow>
                   ))}
                   {report.enquiries.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={4} className="h-32 text-center text-muted-foreground">
-                        No enquiry data found in the document text layer.
+                        No enquiry table data found.
                       </TableCell>
                     </TableRow>
                   )}
@@ -329,7 +334,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           </Card>
         </TabsContent>
 
-        <TabsContent value="analysis">
+        <TabsContent value="underwriting">
            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <Card className="bento-card">
                  <h3 className="font-headline font-bold mb-4 flex items-center gap-2">
@@ -339,22 +344,19 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                  <div className="space-y-4">
                     <div className="flex justify-between items-center py-2 border-b">
                        <span className="text-xs text-muted-foreground uppercase font-bold">Credit Vintage</span>
-                       <span className="text-sm font-bold">{Math.floor(report.analysis.vintage / 12)} Years {report.analysis.vintage % 12} Months</span>
+                       <span className="text-sm font-bold">{Math.floor(report.analysis.vintage / 12)}Y {report.analysis.vintage % 12}M</span>
                     </div>
                     <div className="flex justify-between items-center py-2 border-b">
-                       <span className="text-xs text-muted-foreground uppercase font-bold">Total Exposure</span>
+                       <span className="text-xs text-muted-foreground uppercase font-bold">Total Sanctioned</span>
+                       <span className="text-sm font-bold">₹{report.analysis.totalSanctioned.toLocaleString()}</span>
+                    </div>
+                    <div className="flex justify-between items-center py-2 border-b">
+                       <span className="text-xs text-muted-foreground uppercase font-bold">Total Outstanding</span>
                        <span className="text-sm font-bold">₹{report.analysis.totalOutstanding.toLocaleString()}</span>
                     </div>
                     <div className="flex justify-between items-center py-2 border-b">
-                       <span className="text-xs text-muted-foreground uppercase font-bold">Unsecured Exposure</span>
+                       <span className="text-xs text-muted-foreground uppercase font-bold">Unsecured Exp.</span>
                        <span className="text-sm font-bold text-orange-500">₹{report.analysis.unsecuredExposure.toLocaleString()}</span>
-                    </div>
-                    <div className="flex justify-between items-center py-2 border-b">
-                       <span className="text-xs text-muted-foreground uppercase font-bold">Credit Utilization</span>
-                       <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold">{report.analysis.creditUtilization.toFixed(1)}%</span>
-                          <Progress value={report.analysis.creditUtilization} className="w-16 h-1" />
-                       </div>
                     </div>
                  </div>
               </Card>
@@ -365,8 +367,13 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                     Risk Assessment
                  </h3>
                  <div className="space-y-3">
+                    <div className="flex justify-between items-center p-3 rounded-lg bg-muted/20">
+                      <span className="text-xs font-bold uppercase tracking-wider">DPD Last 12M</span>
+                      <Badge variant={report.analysis.dpdLast12Months === 0 ? 'outline' : 'destructive'} className="text-[10px]">
+                        {report.analysis.dpdLast12Months} DPD
+                      </Badge>
+                    </div>
                     {[
-                       { label: "DPD History", value: report.analysis.dpdRisk },
                        { label: "Enquiry Velocity", value: report.analysis.enquiryRisk },
                        { label: "Settlement Risk", value: report.analysis.settlementRisk },
                     ].map((risk, i) => (

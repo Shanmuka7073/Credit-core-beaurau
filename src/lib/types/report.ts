@@ -63,6 +63,24 @@ export interface ApplicantDetails {
   email: ConfidentValue<string | null>;
 }
 
+export interface EnquiryAnalysis {
+  total: number;
+  last1Month: number;
+  last3Months: number;
+  last6Months: number;
+  last12Months: number;
+  last24Months: number;
+  last36Months: number;
+  typeCounts: {
+    personalLoan: number;
+    creditCard: number;
+    autoLoan: number;
+    consumerLoan: number;
+    other: number;
+  };
+  recentDate: string | null;
+}
+
 export interface CreditAnalysis {
   foir: number;
   dpdRisk: 'Low' | 'Medium' | 'High';
@@ -71,10 +89,17 @@ export interface CreditAnalysis {
   vintage: number; // in months
   creditUtilization: number; // percentage
   activeLoanCount: number;
+  activePersonalLoans: number;
+  activeGoldLoans: number;
+  closedLoanCount: number;
+  maxDpd: number;
+  dpdLast12Months: number;
   totalEmi: number;
   totalOutstanding: number;
+  totalSanctioned: number;
   unsecuredExposure: number;
   securedExposure: number;
+  enquiryAnalysis: EnquiryAnalysis;
 }
 
 export interface ExtractedReport {

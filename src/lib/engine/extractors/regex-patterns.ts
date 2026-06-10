@@ -26,9 +26,7 @@ export const PATTERNS = {
     OLDEST_ACCOUNT: /OLDEST:\s*(\d{2}-\d{2}-\d{4})/i
   },
   ACCOUNTS: {
-    // High-fidelity block splitter for TransUnion CIBIL Consumer CIR
     BLOCK_SPLITTER: /ACCOUNT DATES AMOUNTS STATUS([\s\S]*?)(?=ACCOUNT DATES AMOUNTS STATUS|ENQUIRIES:|END OF REPORT)/gi,
-    
     FIELD_INSTITUTION: /ACCOUNT\s+([A-Z0-9\s&]{3,50})\s+(?:DATES|D\b)/i,
     FIELD_TYPE: /TYPE:\s*([A-Z ]+)/i,
     FIELD_OWNERSHIP: /OWNERSHIP:\s*([A-Z]+)/i,
@@ -44,12 +42,10 @@ export const PATTERNS = {
     FIELD_INTEREST: /INTEREST RATE:\s*([\d.]+)/i,
     FIELD_TENURE: /REPAYMENT TENURE:\s*(\d+)/i,
     FIELD_PMT_FREQ: /PMT FREQ:\s*([A-Z]+)/i,
-    
-    // Structured DPD Capture: Value and Month
     DPD_CAPTURE: /((?:\d{3}|XXX))\s*(\d{2}-\d{2})/g
   },
   ENQUIRIES: {
-    COUNT: /All Enquiries\s+(\d+)\s+\d+\s+\d+\s+\d+\s+\d{2}-\d{2}-\d{4}/i,
-    RECENT_DATE: /All Enquiries.*?(\d{2}-\d{2}-\d{4})/i
+    COUNT: /All Enquiries\s+(\d+)\s+/i,
+    ROW: /([A-Z0-9\s&.,\-]{3,50})\s+(\d{2}-\d{2}-\d{4})\s+([A-Z \-]+)\s+([\d,]+|-)/gi
   }
 };

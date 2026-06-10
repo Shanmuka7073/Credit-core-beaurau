@@ -13,7 +13,7 @@ export class ReportEngine {
   }
 
   private static parseAmount(val: string | null): number {
-    if (!val) return 0;
+    if (!val || val === '-') return 0;
     const cleaned = val.replace(/[^0-9]/g, '');
     return parseInt(cleaned) || 0;
   }
@@ -35,8 +35,6 @@ export class ReportEngine {
 
   private static extractAccounts(text: string): LoanAccount[] {
     const accounts: LoanAccount[] = [];
-    
-    // Use the provided production-grade BLOCK_SPLITTER
     const accountBlockRegex = new RegExp(PATTERNS.ACCOUNTS.BLOCK_SPLITTER.source, 'gi');
     let match;
     
@@ -59,7 +57,6 @@ export class ReportEngine {
       const tenure = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_TENURE);
       const freq = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_PMT_FREQ);
 
-      // Structured DPD history extraction
       const dpdHistory: DpdRecord[] = [];
       const dpdRegex = new RegExp(PATTERNS.ACCOUNTS.DPD_CAPTURE.source, 'g');
       let dpdMatch;
@@ -99,32 +96,24 @@ export class ReportEngine {
 
   private static extractEnquiries(text: string): Enquiry[] {
     const enquiries: Enquiry[] = [];
-    const countMatch = text.match(PATTERNS.ENQUIRIES.COUNT);
-    const count = countMatch ? parseInt(countMatch[1]) : 0;
-    
-    if (count === 0) return [];
+    const rowRegex = new RegExp(PATTERNS.ENQUIRIES.ROW.source, 'gi');
+    let match;
 
-    // Search for the Enquiry section context
-    const startMatch = text.match(/ENQUIRY INFORMATION|ENQUIRIES/i);
-    if (!startMatch || startMatch.index === undefined) return [];
-
-    const enquirySection = text.slice(startMatch.index);
-    const lines = enquirySection.split('\n').filter(l => l.trim().length > 10);
-
-    for (const line of lines) {
-      const dateMatch = line.match(/\b\d{2}-\d{2}-\d{4}\b/);
-      if (dateMatch) {
-        enquiries.push({
-          institutionName: { value: line.replace(dateMatch[0], '').trim().substring(0, 30), confidence: 40 },
-          date: { value: dateMatch[0], confidence: 95 },
-          amount: { value: 0, confidence: 0 },
-          purpose: { value: 'Inquiry', confidence: 20 }
-        });
-      }
-      if (enquiries.length >= count) break;
+    while ((match = rowRegex.exec(text)) !== null) {
+      enquiries.push({
+        institutionName: { value: match[1].trim(), confidence: 90 },
+        date: { value: match[2], confidence: 95 },
+        purpose: { value: match[3].trim(), confidence: 90 },
+        amount: { value: this.parseAmount(match[4]), confidence: 90 }
+      });
     }
 
-    return enquiries;
+    // Sort by date descending
+    return enquiries.sort((a, b) => {
+      const dateA = a.date.value.split('-').reverse().join('-');
+      const dateB = b.date.value.split('-').reverse().join('-');
+      return dateB.localeCompare(dateA);
+    });
   }
 
   public static async processText(text: string, source: ExtractedReport['source']): Promise<ExtractedReport> {
@@ -151,6 +140,7 @@ export class ReportEngine {
     const currentOutstandingRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.CURRENT_BALANCE);
     const recentAccRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.RECENT_ACCOUNT);
     const oldestAccRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.OLDEST_ACCOUNT);
+    const totalEnqRes = this.extractValue(normalizedText, PATTERNS.ENQUIRIES.COUNT);
     
     const active = accounts.filter(a => a.accountStatus.value.toLowerCase().includes('active') || a.accountStatus.value.toLowerCase().includes('open')).length;
     const closed = accounts.filter(a => a.accountStatus.value.toLowerCase().includes('closed')).length;
@@ -174,6 +164,11 @@ export class ReportEngine {
     };
 
     const analysis = calculateAnalysis(accounts, enquiries);
+    
+    // Patch total enquiry count from summary if the table parse was incomplete
+    if (totalEnqRes.value && parseInt(totalEnqRes.value) > analysis.enquiryAnalysis.total) {
+      analysis.enquiryAnalysis.total = parseInt(totalEnqRes.value);
+    }
 
     return {
       applicant,
