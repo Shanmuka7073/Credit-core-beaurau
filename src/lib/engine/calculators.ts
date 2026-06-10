@@ -1,5 +1,5 @@
 
-import { LoanAccount, CreditAnalysis, Enquiry } from '../types/report';
+import { LoanAccount, CreditAnalysis, Enquiry, EstimatedIncome } from '../types/report';
 
 function parseDate(dateStr: string): Date {
   const [day, month, year] = dateStr.split('-').map(Number);
@@ -10,11 +10,91 @@ function getDiffDays(d1: Date, d2: Date) {
   return (d1.getTime() - d2.getTime()) / (1000 * 60 * 60 * 24);
 }
 
+function calculateEstimatedIncome(
+  totalEmi: number,
+  accounts: LoanAccount[],
+  score: number | null,
+  vintageMonths: number
+): EstimatedIncome {
+  const estimates: { min: number; max: number; method: string }[] = [];
+
+  // 1. EMI Based Method (FOIR 50-60%)
+  if (totalEmi > 0) {
+    estimates.push({
+      min: totalEmi / 0.6,
+      max: totalEmi / 0.5,
+      method: 'EMI Analysis'
+    });
+  }
+
+  // 2. Highest Active Personal Loan Eligibility Method (6-12 months income)
+  let highestActivePL = 0;
+  accounts.forEach(acc => {
+    const isPL = acc.loanType.value.toLowerCase().includes('personal');
+    const isActive = !acc.closedDate.value && acc.currentBalance.value > 0;
+    if (isPL && isActive) {
+      if (acc.sanctionAmount.value > highestActivePL) {
+        highestActivePL = acc.sanctionAmount.value;
+      }
+    }
+  });
+
+  if (highestActivePL > 0) {
+    estimates.push({
+      min: highestActivePL / 12,
+      max: highestActivePL / 6,
+      method: 'PL Eligibility'
+    });
+  }
+
+  // 3. Credit Card Limit Method (Limit / 2)
+  let highestCCLimit = 0;
+  accounts.forEach(acc => {
+    const isCC = acc.loanType.value.toLowerCase().includes('credit card');
+    if (isCC && acc.sanctionAmount.value > highestCCLimit) {
+      highestCCLimit = acc.sanctionAmount.value;
+    }
+  });
+
+  if (highestCCLimit > 0) {
+    estimates.push({
+      min: highestCCLimit / 2.5,
+      max: highestCCLimit / 2,
+      method: 'Credit Limit'
+    });
+  }
+
+  // Average the estimates
+  let finalMin = 0;
+  let finalMax = 0;
+  const methodsUsed = estimates.map(e => e.method);
+
+  if (estimates.length > 0) {
+    finalMin = estimates.reduce((sum, e) => sum + e.min, 0) / estimates.length;
+    finalMax = estimates.reduce((sum, e) => sum + e.max, 0) / estimates.length;
+  }
+
+  // 4. Bureau Behaviour Method for Confidence
+  let confidence: 'Low' | 'Medium' | 'High' = 'Medium';
+  if (score && score > 750 && vintageMonths > 60) {
+    confidence = 'High';
+  } else if (score && score < 650) {
+    confidence = 'Low';
+  }
+
+  return {
+    min: Math.round(finalMin),
+    max: Math.round(finalMax),
+    confidence,
+    methodsUsed
+  };
+}
+
 export function calculateAnalysis(
   accounts: LoanAccount[],
   enquiries: Enquiry[],
   reportDateStr: string,
-  monthlyIncome: number = 0
+  score: number | null = null
 ): CreditAnalysis {
   const referenceDate = parseDate(reportDateStr);
 
@@ -48,17 +128,11 @@ export function calculateAnalysis(
     const status = acc.accountStatus.value.toLowerCase();
     const closedDateStr = acc.closedDate.value;
 
-    // Settlement Detection
     const settlementKeywords = ['settled', 'written off', 'post write off', 'loss', 'suit filed'];
     if (settlementKeywords.some(kw => status.includes(kw))) {
       settlementRisk = 'High';
     }
 
-    /**
-     * ACCOUNT CLASSIFICATION RULES:
-     * - Only mark ACTIVE when: closedDate is empty/null AND currentBalance > 0
-     * - Account should be CLOSED if: CLOSED DATE exists OR currentBalance <= 0
-     */
     const isActive = !closedDateStr && bal > 0;
     const isClosed = !!closedDateStr || bal <= 0;
 
@@ -83,23 +157,18 @@ export function calculateAnalysis(
       totalSanctioned += sanction;
     }
 
-    // DPD Analysis
     acc.dpdHistory.forEach(record => {
-      // Ignore 'XXX' and non-numeric strings
       if (record.dpd === 'XXX' || !record.dpd) return;
       
       const val = parseInt(record.dpd);
       if (!isNaN(val)) {
-        // Historical Peak Calculation
         if (val > maxDpd) maxDpd = val;
         
-        // Last 12 Months Calculation (relative to reportDate)
         if (record.month) {
           const [m, y] = record.month.split('-').map(Number);
           const fullYear = y < 50 ? 2000 + y : 1900 + y;
           const recordDate = new Date(fullYear, m - 1);
           
-          // Check if record month falls within [referenceDate - 12m, referenceDate]
           if (recordDate >= twelveMonthsAgo && recordDate <= referenceDate) {
             if (val > dpdLast12Months) dpdLast12Months = val;
           }
@@ -116,12 +185,10 @@ export function calculateAnalysis(
     }
   });
 
-  // Credit Vintage (relative to report date)
   const vintageMonthsTotal = oldestDate 
     ? Math.floor(getDiffDays(referenceDate, oldestDate) / 30) 
     : 0;
 
-  // Enquiry Analysis
   const enquiryBuckets = {
     total: enquiries.length,
     last1Month: 0,
@@ -162,12 +229,13 @@ export function calculateAnalysis(
   });
 
   const l12Enq = enquiryBuckets.last12Months;
-  const enquiryRisk = l12Enq > 25 ? 'High' : l12Enq > 15 ? 'Medium' : l12Enq > 5 ? 'Low' : 'Low';
-  
-  const dpdRisk = dpdLast12Months >= 90 ? 'High' : dpdLast12Months >= 31 ? 'Medium' : dpdLast12Months > 0 ? 'Low' : 'Low';
+  const enquiryRisk = l12Enq > 25 ? 'High' : l12Enq > 15 ? 'Medium' : 'Low';
+  const dpdRisk = dpdLast12Months >= 90 ? 'High' : dpdLast12Months >= 31 ? 'Medium' : 'Low';
+
+  const estimatedIncome = calculateEstimatedIncome(totalEmi, accounts, score, vintageMonthsTotal);
 
   return {
-    foir: monthlyIncome > 0 ? (totalEmi / monthlyIncome) * 100 : 0,
+    foir: estimatedIncome.max > 0 ? (totalEmi / estimatedIncome.max) * 100 : 0,
     dpdRisk,
     enquiryRisk,
     settlementRisk,
@@ -186,6 +254,7 @@ export function calculateAnalysis(
     totalSanctioned,
     unsecuredExposure,
     securedExposure,
-    enquiryAnalysis: enquiryBuckets
+    enquiryAnalysis: enquiryBuckets,
+    estimatedIncome
   };
 }

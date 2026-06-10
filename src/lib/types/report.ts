@@ -81,6 +81,13 @@ export interface EnquiryAnalysis {
   recentDate: string | null;
 }
 
+export interface EstimatedIncome {
+  min: number;
+  max: number;
+  confidence: 'Low' | 'Medium' | 'High';
+  methodsUsed: string[];
+}
+
 export interface CreditAnalysis {
   foir: number;
   dpdRisk: 'Low' | 'Medium' | 'High';
@@ -91,6 +98,8 @@ export interface CreditAnalysis {
   activeLoanCount: number;
   activePersonalLoans: number;
   activeGoldLoans: number;
+  activeConsumerLoans: number;
+  activeAutoLoans: number;
   closedLoanCount: number;
   maxDpd: number;
   dpdLast12Months: number;
@@ -100,6 +109,7 @@ export interface CreditAnalysis {
   unsecuredExposure: number;
   securedExposure: number;
   enquiryAnalysis: EnquiryAnalysis;
+  estimatedIncome: EstimatedIncome;
 }
 
 export interface ExtractedReport {

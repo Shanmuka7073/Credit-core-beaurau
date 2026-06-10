@@ -4,7 +4,7 @@
 import React, { useState, useMemo } from 'react';
 import { ExtractedReport } from '@/lib/types/report';
 import { Card } from '@/components/ui/card';
-import { Shield, Landmark, History, AlertCircle, Download, Code, PieChart, TrendingUp } from 'lucide-react';
+import { Shield, Landmark, History, AlertCircle, Download, Code, PieChart, TrendingUp, Wallet, CheckCircle2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -19,12 +19,15 @@ interface DashboardProps {
 }
 
 export default function Dashboard({ report, onReset }: DashboardProps) {
-  const [income, setIncome] = useState<number>(0);
+  const [manualIncome, setManualIncome] = useState<number>(0);
+
+  const estimatedIncome = report.analysis.estimatedIncome;
 
   const foirValue = useMemo(() => {
+    const income = manualIncome || estimatedIncome.max;
     if (income <= 0) return 0;
     return (report.analysis.totalEmi / income) * 100;
-  }, [income, report.analysis.totalEmi]);
+  }, [manualIncome, estimatedIncome.max, report.analysis.totalEmi]);
 
   const downloadJson = () => {
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(report, null, 2));
@@ -79,6 +82,27 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
 
         <Card className="bento-card flex flex-col justify-between">
           <div className="flex justify-between items-start">
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Likely Monthly Income Range</p>
+            <Wallet className="w-4 h-4 text-accent" />
+          </div>
+          <div className="mt-4">
+            <div className="text-xl font-headline font-bold text-foreground">
+              ₹{estimatedIncome.min.toLocaleString()} - ₹{estimatedIncome.max.toLocaleString()}
+            </div>
+            <p className="text-[10px] text-muted-foreground mt-1 flex items-center gap-1">
+              Confidence: 
+              <span className={cn(
+                "font-bold",
+                estimatedIncome.confidence === 'High' ? "text-green-500" : estimatedIncome.confidence === 'Medium' ? "text-yellow-500" : "text-destructive"
+              )}>
+                {estimatedIncome.confidence}
+              </span>
+            </p>
+          </div>
+        </Card>
+
+        <Card className="bento-card flex flex-col justify-between">
+          <div className="flex justify-between items-start">
             <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Enquiry Velocity</p>
             <TrendingUp className="w-4 h-4 text-accent" />
           </div>
@@ -87,23 +111,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
             <p className="text-[10px] text-muted-foreground mt-1">
               <span className="text-accent font-bold">{ea.last1Month} in 30 days</span> • {ea.last12Months} in 12m
             </p>
-          </div>
-        </Card>
-
-        <Card className="bento-card flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Accounts Summary</p>
-            <PieChart className="w-4 h-4 text-muted-foreground" />
-          </div>
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            <div>
-              <p className="text-xl font-bold text-green-500">{report.summary.activeAccounts.value}</p>
-              <p className="text-[9px] uppercase font-bold text-muted-foreground">Active</p>
-            </div>
-            <div>
-              <p className="text-xl font-bold text-muted-foreground">{report.summary.closedAccounts.value}</p>
-              <p className="text-[9px] uppercase font-bold text-muted-foreground">Closed</p>
-            </div>
           </div>
         </Card>
 
@@ -145,11 +152,12 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
               <Input 
                 id="income" 
                 type="number" 
-                placeholder="e.g. 75000" 
-                value={income || ''} 
-                onChange={(e) => setIncome(Number(e.target.value))}
+                placeholder={`Using Estimate: ₹${estimatedIncome.max}`} 
+                value={manualIncome || ''} 
+                onChange={(e) => setManualIncome(Number(e.target.value))}
                 className="bg-muted/30 border-border"
               />
+              <p className="text-[10px] text-muted-foreground">Leave blank to use bureau estimate.</p>
             </div>
 
             <div className="pt-4 border-t border-border">
@@ -180,41 +188,38 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
         <Card className="md:col-span-2 bento-card">
           <div className="flex items-center justify-between mb-6">
             <h3 className="font-headline font-bold flex items-center gap-2 text-foreground">
-              <TrendingUp className="w-4 h-4 text-accent" />
-              Enquiry Velocity
+              <History className="w-4 h-4 text-primary" />
+              Income Estimation Basis
             </h3>
-            <Badge variant="outline" className="text-[10px]">{ea.total} Total Enquiries</Badge>
+            <Badge variant="secondary" className="text-[10px]">Estimated From Bureau</Badge>
           </div>
           
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-            {[
-              { label: "Last 1 Month", val: ea.last1Month, color: "text-accent" },
-              { label: "Last 3 Months", val: ea.last3Months, color: "text-foreground" },
-              { label: "Last 6 Months", val: ea.last6Months, color: "text-foreground" },
-              { label: "Last 12 Months", val: ea.last12Months, color: "text-foreground" },
-              { label: "Last 24 Months", val: ea.last24Months, color: "text-foreground" },
-              { label: "Last 36 Months", val: ea.last36Months, color: "text-muted-foreground" },
-            ].map((bucket, i) => (
-              <div key={i} className="p-3 rounded-lg bg-muted/20 border border-border/50">
-                <p className="text-[9px] uppercase font-bold text-muted-foreground">{bucket.label}</p>
-                <p className={cn("text-xl font-bold mt-1", bucket.color)}>{bucket.val}</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="space-y-4">
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Income is estimated using multiple bureau indicators including active EMIs, sanction limits, and credit behavior. This is not a confirmed salary but a capacity indicator.
+              </p>
+              <div className="space-y-2">
+                <p className="text-[10px] uppercase font-bold text-muted-foreground tracking-widest">Methods Applied</p>
+                <div className="flex flex-wrap gap-2">
+                  {estimatedIncome.methodsUsed.map((m, i) => (
+                    <Badge key={i} variant="outline" className="flex items-center gap-1 py-1">
+                      <CheckCircle2 className="w-3 h-3 text-green-500" /> {m}
+                    </Badge>
+                  ))}
+                </div>
               </div>
-            ))}
-          </div>
+            </div>
 
-          <div className="mt-6 pt-6 border-t border-border">
-            <h4 className="text-[10px] uppercase font-bold text-muted-foreground mb-3 tracking-widest">Enquiry Type Distribution</h4>
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+            <div className="space-y-3">
               {[
-                { label: "Personal", val: ea.typeCounts.personalLoan },
-                { label: "Credit Card", val: ea.typeCounts.creditCard },
-                { label: "Auto", val: ea.typeCounts.autoLoan },
-                { label: "Consumer", val: ea.typeCounts.consumerLoan },
-                { label: "Other", val: ea.typeCounts.other },
-              ].map((type, i) => (
-                <div key={i} className="text-center">
-                  <p className="text-lg font-bold">{type.val}</p>
-                  <p className="text-[8px] uppercase font-bold text-muted-foreground">{type.label}</p>
+                { label: "EMI Method (50-60%)", val: `₹${(report.analysis.totalEmi / 0.6).toLocaleString()} - ₹${(report.analysis.totalEmi / 0.5).toLocaleString()}` },
+                { label: "Score Confidence", val: report.summary.score.value ? (report.summary.score.value > 750 ? "High" : "Standard") : "N/A" },
+                { label: "Vintage Stability", val: `${Math.floor(report.analysis.vintage / 12)} Years` },
+              ].map((item, i) => (
+                <div key={i} className="flex justify-between items-center p-3 rounded-lg bg-muted/20 border border-border/50">
+                  <span className="text-[10px] uppercase font-bold text-muted-foreground">{item.label}</span>
+                  <span className="text-sm font-bold">{item.val}</span>
                 </div>
               ))}
             </div>
