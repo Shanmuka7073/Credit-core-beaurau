@@ -4,7 +4,7 @@
 import React, { useState, useMemo } from 'react';
 import { ExtractedReport } from '@/lib/types/report';
 import { Card } from '@/components/ui/card';
-import { Shield, Landmark, History, AlertCircle, Download, Code, PieChart, TrendingUp, Wallet, CheckCircle2, Zap, Target, Activity } from 'lucide-react';
+import { Shield, Landmark, History, AlertCircle, Download, Code, PieChart, TrendingUp, Wallet, CheckCircle2, Zap, Target, Activity, AlertTriangle } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -93,11 +93,16 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           </div>
           <div className="mt-4">
             <div className="text-4xl font-headline font-bold text-foreground">{analysis.maxDpd}</div>
-            <p className={cn("text-[10px] font-bold mt-1 uppercase", 
-              analysis.historicalRisk === 'Clean' ? 'text-green-500' : 'text-destructive'
-            )}>
-              {analysis.historicalRisk} Severity
-            </p>
+            <div className="flex flex-col gap-0.5 mt-1">
+               <p className={cn("text-[10px] font-bold uppercase", 
+                  analysis.historicalRisk === 'Clean' ? 'text-green-500' : 'text-destructive'
+               )}>
+                  {analysis.historicalRisk} Severity
+               </p>
+               <p className="text-[9px] font-medium text-muted-foreground">
+                  Active Peak: <span className={cn(analysis.activeAccountPeakDPD > 30 ? "text-destructive font-bold" : "")}>{analysis.activeAccountPeakDPD}</span>
+               </p>
+            </div>
           </div>
         </Card>
 
@@ -123,6 +128,12 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           </div>
           <div className="mt-4">
             <div className="text-lg font-headline font-bold text-foreground leading-tight">{analysis.recoveryTrend}</div>
+            {analysis.recoveryTrend.includes('Caution') && (
+              <div className="flex items-center gap-1.5 mt-2 text-destructive">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span className="text-[9px] font-bold uppercase tracking-tighter">High Risk Active Debt</span>
+              </div>
+            )}
             <p className="text-[10px] text-muted-foreground mt-2">
               Based on Historic vs Recent window performance.
             </p>
@@ -384,6 +395,12 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                         <Badge variant={analysis.dpdLast12Months === 0 ? 'outline' : 'destructive'} className="text-[10px]">{analysis.dpdLast12Months} 12M</Badge>
                       </div>
                     </div>
+                    <div className="flex justify-between items-center p-3 rounded-lg bg-muted/20">
+                      <span className="text-xs font-bold uppercase tracking-wider">Active Account Peak DPD</span>
+                      <Badge variant={analysis.activeAccountPeakDPD > 30 ? "destructive" : "outline"} className="text-[10px]">
+                        {analysis.activeAccountPeakDPD}
+                      </Badge>
+                    </div>
                     {[
                        { label: "Enquiry Velocity", value: analysis.enquiryRisk },
                        { label: "Settlement Risk", value: analysis.settlementRisk },
@@ -411,11 +428,12 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
             
             <div className="space-y-4">
               <div className="p-4 rounded-lg bg-muted/20 border text-xs">
-                <p className="font-bold mb-2">Extracted DPD Records (Numeric Only):</p>
+                <p className="font-bold mb-2">Verified DPD History Records:</p>
                 <div className="flex flex-wrap gap-2">
-                  {report.accounts.flatMap(a => a.dpdHistory).filter(d => !isNaN(parseInt(d.dpd))).map((d, i) => (
-                    <div key={i} className="px-2 py-1 bg-background border rounded font-mono">
-                      {d.dpd} ({d.month}) - {d.sourceAccount}
+                  {report.accounts.flatMap(a => a.dpdHistory).map((d, i) => (
+                    <div key={i} className="px-2 py-1 bg-background border rounded font-mono text-[9px] flex flex-col">
+                      <span className="text-primary font-bold">{d.dpd} ({d.month})</span>
+                      <span className="opacity-50 text-[8px] uppercase">{d.sourceAccount}</span>
                     </div>
                   ))}
                 </div>

@@ -142,9 +142,7 @@ export function calculateAnalysis(
   score: number | null = null
 ): CreditAnalysis {
   const referenceDate = parseDate(reportDateStr);
-  const twelveMonthsAgo = new Date(referenceDate);
-  twelveMonthsAgo.setFullYear(referenceDate.getFullYear() - 1);
-
+  
   let totalEmi = 0;
   let totalOutstanding = 0;
   let totalSanctioned = 0;
@@ -158,6 +156,7 @@ export function calculateAnalysis(
   let activeAutoLoans = 0;
 
   let maxDpd = 0;
+  let activeAccountPeakDPD = 0;
   let dpdLast12Months = 0;
   let oldestDate: Date | null = null;
   let settlementRisk: 'Low' | 'High' = 'Low';
@@ -194,11 +193,16 @@ export function calculateAnalysis(
     }
     totalSanctioned += sanction;
 
-    // STRICT DPD SCANNING: Only numeric, and relative to reportDate window
+    // STRICT DPD SCANNING: Only numeric, contextually verified
     acc.dpdHistory.forEach(record => {
       const val = parseInt(record.dpd);
       if (!isNaN(val)) {
         if (val > maxDpd) maxDpd = val;
+        
+        // Active Account Peak tracking
+        if (isActive && val > activeAccountPeakDPD) {
+          activeAccountPeakDPD = val;
+        }
         
         // Month is in "MM-YY" format
         const [m, y] = record.month.split('-').map(Number);
@@ -270,12 +274,21 @@ export function calculateAnalysis(
   else if (dpdLast12Months > 30) recentRisk = 'Moderate Risk';
   else if (dpdLast12Months > 0) recentRisk = 'Mild Risk';
 
-  // RECOVERY TREND
+  // RECOVERY TREND logic with Active Account caveat
   let recoveryTrend = 'No Major Delinquency';
-  if (maxDpd === 0 && dpdLast12Months === 0) recoveryTrend = 'Clean Bureau';
-  else if (maxDpd > 90 && dpdLast12Months === 0) recoveryTrend = 'Recovered Borrower';
-  else if (maxDpd > 90 && dpdLast12Months > 0) recoveryTrend = 'Ongoing Delinquency';
-  else if (dpdLast12Months < maxDpd && dpdLast12Months > 0) recoveryTrend = 'Improving';
+  if (maxDpd === 0 && dpdLast12Months === 0) {
+    recoveryTrend = 'Clean Bureau';
+  } else if (maxDpd > 90 && dpdLast12Months === 0) {
+    if (activeAccountPeakDPD > 90) {
+      recoveryTrend = 'Recovered (Caution: Active Account Hist. Delinquency)';
+    } else {
+      recoveryTrend = 'Recovered Borrower';
+    }
+  } else if (maxDpd > 90 && dpdLast12Months > 0) {
+    recoveryTrend = 'Ongoing Delinquency';
+  } else if (dpdLast12Months < maxDpd && dpdLast12Months > 0) {
+    recoveryTrend = 'Improving';
+  }
 
   const l12Enq = enquiryBuckets.last12Months;
   const enquiryRisk = l12Enq > 25 ? 'Very High' : l12Enq > 15 ? 'High' : l12Enq > 5 ? 'Medium' : 'Low';
@@ -299,6 +312,7 @@ export function calculateAnalysis(
     activeAutoLoans,
     closedLoanCount,
     maxDpd,
+    activeAccountPeakDPD,
     dpdLast12Months,
     totalEmi,
     totalOutstanding,

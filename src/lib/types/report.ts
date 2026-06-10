@@ -7,6 +7,7 @@ export interface ConfidentValue<T> {
 export interface DpdRecord {
   dpd: string;
   month: string;
+  sourceAccount?: string;
 }
 
 export interface LoanAccount {
@@ -114,6 +115,7 @@ export interface CreditAnalysis {
   activeAutoLoans: number;
   closedLoanCount: number;
   maxDpd: number;
+  activeAccountPeakDPD: number;
   dpdLast12Months: number;
   totalEmi: number;
   totalOutstanding: number;
