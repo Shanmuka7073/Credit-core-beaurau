@@ -1,9 +1,10 @@
+
 import { LoanAccount, CreditAnalysis, Enquiry } from '../types/report';
 
 export function calculateAnalysis(
   accounts: LoanAccount[],
   enquiries: Enquiry[],
-  monthlyIncome: number = 0 // Optional user input
+  monthlyIncome: number = 0
 ): CreditAnalysis {
   let totalEmi = 0;
   let totalOutstanding = 0;
@@ -20,12 +21,13 @@ export function calculateAnalysis(
     const type = acc.loanType.value.toLowerCase();
     const status = acc.accountStatus.value.toLowerCase();
 
-    if (status.includes('active') || status.includes('open')) {
+    // Check for Active status
+    if (status.includes('active') || status.includes('open') || status.includes('current')) {
       activeLoanCount++;
       totalEmi += emiValue;
       totalOutstanding += bal;
       
-      if (type.includes('personal') || type.includes('credit card') || type.includes('consumer')) {
+      if (type.includes('personal') || type.includes('credit card') || type.includes('consumer') || type.includes('unsecured')) {
         unsecuredExposure += bal;
       } else {
         securedExposure += bal;
@@ -52,10 +54,18 @@ export function calculateAnalysis(
   const foir = monthlyIncome > 0 ? (totalEmi / monthlyIncome) * 100 : 0;
   const creditUtilization = totalSanctionedLimit > 0 ? (totalOutstanding / totalSanctionedLimit) * 100 : 0;
 
-  // Simple risk rules
-  const dpdRisk = accounts.some(a => (a.dpdStrings?.some(s => parseInt(s) > 30))) ? 'High' : 'Low';
+  // Real Risk Assessment based on extracted data
+  const hasRecentDpd = accounts.some(a => (a.dpdStrings?.some(s => {
+    const dpd = parseInt(s);
+    return !isNaN(dpd) && dpd > 0;
+  })));
+  
+  const dpdRisk = hasRecentDpd ? 'High' : 'Low';
   const enquiryRisk = enquiries.length > 5 ? 'High' : enquiries.length > 2 ? 'Medium' : 'Low';
-  const settlementRisk = accounts.some(a => a.accountStatus.value.toLowerCase().includes('settled')) ? 'High' : 'Low';
+  const settlementRisk = accounts.some(a => 
+    a.accountStatus.value.toLowerCase().includes('settled') || 
+    a.accountStatus.value.toLowerCase().includes('written off')
+  ) ? 'High' : 'Low';
 
   return {
     foir,

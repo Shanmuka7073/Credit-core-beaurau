@@ -14,7 +14,6 @@ export class ReportEngine {
 
   private static parseAmount(val: string | null): number {
     if (!val) return 0;
-    // Remove commas, currency symbols, and non-numeric junk
     const cleaned = val.replace(/[^0-9]/g, '');
     return parseInt(cleaned) || 0;
   }
@@ -29,15 +28,10 @@ export class ReportEngine {
 
   private static extractAccounts(text: string): LoanAccount[] {
     const accounts: LoanAccount[] = [];
-    
-    // Bureau-specific block identification
-    // We look for common markers of account lists
     const sectionParts = text.split(PATTERNS.ACCOUNTS.SECTION_START);
     if (sectionParts.length < 2) return [];
     
     const accountSectionText = sectionParts[1].split(PATTERNS.ACCOUNTS.ENQUIRY_START)[0];
-    
-    // Split into individual account blocks based on common labels like "Member Name" or "Bank Name"
     const blocks = accountSectionText.split(PATTERNS.ACCOUNTS.BLOCK_START_CIBIL).filter(b => b.trim().length > 30);
 
     blocks.forEach(block => {
@@ -48,7 +42,6 @@ export class ReportEngine {
       const emiStr = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_EMI);
       const status = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_STATUS);
       const date = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_DATE);
-      
       const dpdMatches = block.match(PATTERNS.ACCOUNTS.DPD_STRING);
 
       if (inst.value || type.value) {
@@ -76,18 +69,17 @@ export class ReportEngine {
     if (parts.length < 2) return [];
 
     const enquirySection = parts[1];
-    // Heuristic: Identify lines containing a date and an amount
     const enquiryLines = enquirySection.split('\n').filter(l => l.match(/\d{2}[-/]\d{2}[-/]\d{4}/));
 
     enquiryLines.forEach(line => {
       const dateMatch = line.match(/\d{2}[-/]\d{2}[-/]\d{4}/);
-      const amountMatch = line.match(/[\d,]{4,}/);
+      const amountMatch = line.match(/[\d,]{3,}/);
       if (dateMatch) {
         enquiries.push({
-          institutionName: { value: line.replace(dateMatch[0], '').replace(amountMatch ? amountMatch[0] : '', '').trim() || 'Unknown Member', confidence: 40 },
+          institutionName: { value: line.replace(dateMatch[0], '').replace(amountMatch ? amountMatch[0] : '', '').trim().substring(0, 30) || 'Bank Member', confidence: 40 },
           date: { value: dateMatch[0], confidence: 95 },
           amount: { value: amountMatch ? this.parseAmount(amountMatch[0]) : 0, confidence: amountMatch ? 80 : 0 },
-          purpose: { value: 'Direct Credit Enquiry', confidence: 20 }
+          purpose: { value: 'Credit Inquiry', confidence: 20 }
         });
       }
     });
@@ -106,24 +98,27 @@ export class ReportEngine {
       address: this.extractValue(text, PATTERNS.IDENTITY.ADDRESS),
     };
 
+    const accounts = this.extractAccounts(text);
+    const enquiries = this.extractEnquiries(text);
+
     const scoreRes = this.extractValue(text, PATTERNS.SUMMARY.SCORE);
-    const totalAccRes = this.extractValue(text, PATTERNS.SUMMARY.TOTAL_ACCOUNTS);
-    const activeAccRes = this.extractValue(text, PATTERNS.SUMMARY.ACTIVE_ACCOUNTS);
+    
+    // Calculate status counts based on REAL accounts
+    const active = accounts.filter(a => a.accountStatus.value.toLowerCase().includes('active') || a.accountStatus.value.toLowerCase().includes('open')).length;
+    const closed = accounts.filter(a => a.accountStatus.value.toLowerCase().includes('closed')).length;
+    const settled = accounts.filter(a => a.accountStatus.value.toLowerCase().includes('settled')).length;
+    const writtenOff = accounts.filter(a => a.accountStatus.value.toLowerCase().includes('written off')).length;
 
     const summary: CreditSummary = {
       score: { value: parseInt(scoreRes.value) || null, confidence: scoreRes.confidence },
       reportDate: { value: this.extractValue(text, PATTERNS.SUMMARY.REPORT_DATE).value, confidence: 95 },
-      totalAccounts: { value: parseInt(totalAccRes.value) || 0, confidence: totalAccRes.confidence },
-      activeAccounts: { value: parseInt(activeAccRes.value) || 0, confidence: activeAccRes.confidence },
-      closedAccounts: { value: 0, confidence: 0 },
-      writtenOffAccounts: { value: 0, confidence: 0 },
-      settledAccounts: { value: 0, confidence: 0 },
+      totalAccounts: { value: accounts.length, confidence: 100 },
+      activeAccounts: { value: active, confidence: 100 },
+      closedAccounts: { value: closed, confidence: 100 },
+      writtenOffAccounts: { value: writtenOff, confidence: 100 },
+      settledAccounts: { value: settled, confidence: 100 },
     };
 
-    const accounts = this.extractAccounts(text);
-    const enquiries = this.extractEnquiries(text);
-
-    // Derived analysis based strictly on extracted data
     const analysis = calculateAnalysis(accounts, enquiries);
 
     return {
