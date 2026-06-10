@@ -227,60 +227,58 @@ export class CrifParser {
 
     // 1. Identity (20%)
     const idPoints = (analysis.profileCompleteness / 100) * 20;
+    const idReason = analysis.profileCompleteness < 100 
+      ? `Profile completeness is ${analysis.profileCompleteness}%. Missing source identity fields in report.`
+      : "Full identity profile recovered.";
     sysConf += idPoints;
-    systemAudit.push(`Identity (20%): Score awarded: ${idPoints.toFixed(1)}/20`);
-    if (analysis.profileCompleteness < 100) {
-      systemAudit.push(` - Reason: Profile completeness is ${analysis.profileCompleteness}%. Missing source identity fields in report.`);
-    }
+    systemAudit.push(`Identity (20%): Score awarded: ${idPoints.toFixed(1)}/20 - ${idReason}`);
 
     // 2. Accounts (20%)
-    const summaryCount = parseInt(this.extractValue(normalizedText, CRIF_PATTERNS.SUMMARY.TOTAL_ACCOUNTS).value) || accounts.length;
+    const summaryCountMatch = normalizedText.match(/Number\s+of\s+Accounts\s+(\d+)/i);
+    const summaryCount = summaryCountMatch ? parseInt(summaryCountMatch[1]) : accounts.length;
     const accPoints = Math.abs(accounts.length - summaryCount) <= 2 ? 20 : accounts.length > 0 ? 10 : 0;
+    const accReason = accPoints === 20 ? "Tradelines match summary totals." : accPoints === 10 ? `Parsed ${accounts.length}/${summaryCount} accounts. Possible layout mismatch.` : "Extraction failure in account details section.";
     sysConf += accPoints;
-    systemAudit.push(`Accounts (20%): Score awarded: ${accPoints}/20`);
-    if (accPoints === 10) {
-      systemAudit.push(` - Reason: Extraction partial. Parsed ${accounts.length} accounts while summary reported ${summaryCount}. Possible non-standard block layout.`);
-    } else if (accPoints === 0) {
-      systemAudit.push(` - Reason: Extraction failure. Primary Account Summary present but 0 detail blocks could be parsed.`);
-    }
+    systemAudit.push(`Accounts (20%): Score awarded: ${accPoints}/20 - ${accReason}`);
 
     // 3. Payment History (20%)
     const dpdHistoryFound = accounts.some(a => a.dpdHistory.length > 0);
     const dpdPoints = dpdHistoryFound ? 20 : 0;
+    const dpdReason = dpdHistoryFound ? "Payment history blocks recovered." : "Report limitation: Days Past Due history blocks not found in tradelines.";
     sysConf += dpdPoints;
-    systemAudit.push(`Payment History (20%): Score awarded: ${dpdPoints}/20`);
-    if (!dpdHistoryFound) {
-      systemAudit.push(` - Reason: Extraction failure or report limitation. Days Past Due history blocks not recovered from tradeline details.`);
-    }
+    systemAudit.push(`Payment History (20%): Score awarded: ${dpdPoints}/20 - ${dpdReason}`);
 
     // 4. Enquiry Section (15%)
     const enqBlockFound = !enquiryAudit.includes("Enquiry Section Not Found");
     const enqPoints = enqBlockFound ? 15 : 0;
+    const enqReason = enqBlockFound ? "Dedicated enquiry section identified." : "Report limitation: 'Inquiries (past 24 months)' block not found.";
     sysConf += enqPoints;
-    systemAudit.push(`Enquiry Section (15%): Score awarded: ${enqPoints}/15`);
-    if (!enqBlockFound) {
-      systemAudit.push(` - Reason: Report limitation. Dedicated "Inquiries (past 24 months)" header not found in document.`);
-    }
+    systemAudit.push(`Enquiry Section (15%): Score awarded: ${enqPoints}/15 - ${enqReason}`);
 
     // 5. Summary Anchors (15%)
     const scoreFound = !!scoreVal.value;
     const dateFound = !!reportDateRes.value;
     const anchorPoints = (scoreFound ? 7.5 : 0) + (dateFound ? 7.5 : 0);
+    const anchorReason = anchorPoints === 15 ? "Critical report metadata recovered." : "Extraction failure in score or report date anchors.";
     sysConf += anchorPoints;
-    systemAudit.push(`Summary Anchors (15%): Score awarded: ${anchorPoints}/15`);
-    if (anchorPoints < 15) {
-      systemAudit.push(` - Reason: Extraction failure. Score found: ${scoreFound ? 'YES' : 'NO'}, Date found: ${dateFound ? 'YES' : 'NO'}. Check anchor regex.`);
-    }
+    systemAudit.push(`Summary Anchors (15%): Score awarded: ${anchorPoints}/15 - ${anchorReason}`);
 
     // 6. Income Logic (10%)
     const incLogicPoints = imputedIncome ? 10 : 5;
+    const incReason = imputedIncome ? "Direct INCOME IMPUTATION used." : "Report limitation: Income missing. Using capacity fallback.";
     sysConf += incLogicPoints;
-    systemAudit.push(`Income Logic (10%): Score awarded: ${incLogicPoints}/10`);
-    if (!imputedIncome) {
-      systemAudit.push(` - Reason: Report limitation. CRIF INCOME IMPUTATION range not found. Capacity fallback model used.`);
-    }
+    systemAudit.push(`Income Logic (10%): Score awarded: ${incLogicPoints}/10 - ${incReason}`);
 
     analysis.systemConfidence = Math.round(sysConf);
+    analysis.confidenceBreakdown = {
+      identity: { score: idPoints, max: 20, reason: idReason },
+      accounts: { score: accPoints, max: 20, reason: accReason },
+      paymentHistory: { score: dpdPoints, max: 20, reason: dpdReason },
+      enquiry: { score: enqPoints, max: 15, reason: enqReason },
+      summary: { score: anchorPoints, max: 15, reason: anchorReason },
+      income: { score: incLogicPoints, max: 10, reason: incReason }
+    };
+    
     systemAudit.push(`Final System Confidence: ${analysis.systemConfidence}%`);
 
     const fullAudit = [

@@ -102,6 +102,12 @@ export interface EstimatedIncome {
 export type RiskAssessmentStatus = 'Low Risk' | 'Moderate Risk' | 'High Risk' | 'Very High Risk';
 export type BureauStrength = 'Very Strong' | 'Strong' | 'Average' | 'Weak' | 'Very Weak';
 
+export interface ConfidenceComponent {
+  score: number;
+  max: number;
+  reason: string;
+}
+
 export interface CreditAnalysis {
   foir: number;
   historicalRisk: string;
@@ -133,6 +139,14 @@ export interface CreditAnalysis {
   repaymentCapacity: RepaymentCapacity;
   profileCompleteness: number;
   systemConfidence: number;
+  confidenceBreakdown?: {
+    identity: ConfidenceComponent;
+    accounts: ConfidenceComponent;
+    paymentHistory: ConfidenceComponent;
+    enquiry: ConfidenceComponent;
+    summary: ConfidenceComponent;
+    income: ConfidenceComponent;
+  };
   riskAssessment: {
     status: RiskAssessmentStatus;
     reasons: string[];

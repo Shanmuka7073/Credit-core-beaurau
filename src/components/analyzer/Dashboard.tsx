@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useState, useMemo } from 'react';
-import { ExtractedReport } from '@/lib/types/report';
+import { ExtractedReport, ConfidenceComponent } from '@/lib/types/report';
 import { Card } from '@/components/ui/card';
 import { 
   Shield, Landmark, History, AlertCircle, Download, Code, 
@@ -165,36 +165,44 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                   <span className="text-sm font-headline font-bold text-primary">{analysis.systemConfidence}%</span>
                 </div>
               </PopoverTrigger>
-              <PopoverContent className="w-72 p-4 space-y-3">
+              <PopoverContent className="w-80 p-4 space-y-4">
                 <div className="flex items-center gap-2 border-b pb-2">
                   <Zap className="w-4 h-4 text-primary" />
-                  <p className="font-bold text-xs uppercase tracking-tight">System Confidence Index</p>
+                  <p className="font-bold text-xs uppercase tracking-tight">System Confidence Audit</p>
                 </div>
-                <p className="text-[10px] text-muted-foreground leading-relaxed">
-                  Weighted reliability index based on sectional consistency and extraction anchors.
-                </p>
-                <div className="space-y-2.5">
-                  {[
-                    { label: "Identity (PII)", weight: "20%", desc: "Profile completeness" },
-                    { label: "Accounts", weight: "20%", desc: "Summary vs Details match" },
-                    { label: "Payment History", weight: "20%", desc: "DPD History anchors" },
-                    { label: "Enquiry Section", weight: "15%", desc: "Block capture success" },
-                    { label: "Summary Anchors", weight: "15%", desc: "Score/Date identification" },
-                    { label: "Income Logic", weight: "10%", desc: "Imputation/Fallback reliability" }
-                  ].map((w, i) => (
-                    <div key={i} className="space-y-0.5">
-                      <div className="flex justify-between items-center">
-                        <span className="text-[10px] font-bold text-foreground">{w.label}</span>
-                        <span className="text-[10px] font-bold text-primary">{w.weight} Weight</span>
+                
+                <div className="space-y-4 max-h-[400px] overflow-auto pr-1">
+                  {analysis.confidenceBreakdown ? (
+                    Object.entries(analysis.confidenceBreakdown).map(([key, data]: [string, any], i) => (
+                      <div key={i} className="space-y-1.5 border-b border-border/50 pb-2 last:border-0">
+                        <div className="flex justify-between items-center">
+                          <span className="text-[10px] font-bold uppercase text-foreground">{key}</span>
+                          <span className={cn(
+                            "text-[10px] font-bold",
+                            data.score === data.max ? "text-green-500" : data.score > 0 ? "text-primary" : "text-destructive"
+                          )}>
+                            {data.score}/{data.max}
+                          </span>
+                        </div>
+                        <p className="text-[9px] text-muted-foreground leading-relaxed italic">
+                          {data.reason}
+                        </p>
                       </div>
-                      <p className="text-[9px] text-muted-foreground">{w.desc}</p>
+                    ))
+                  ) : (
+                    <div className="text-[10px] text-muted-foreground italic">
+                      Detailed breakdown not available for this report type.
                     </div>
-                  ))}
+                  )}
                 </div>
+                
                 <Separator />
-                <p className="text-[9px] italic text-muted-foreground">
-                  Check the Audit Log tab for a live point-by-point calculation for this report.
-                </p>
+                <div className="pt-1">
+                  <div className="flex justify-between items-center font-bold text-xs">
+                    <span className="uppercase">Final Score</span>
+                    <span className="text-primary">{analysis.systemConfidence}%</span>
+                  </div>
+                </div>
               </PopoverContent>
             </Popover>
           </div>
