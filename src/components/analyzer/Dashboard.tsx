@@ -4,7 +4,12 @@
 import React, { useState, useMemo } from 'react';
 import { ExtractedReport } from '@/lib/types/report';
 import { Card } from '@/components/ui/card';
-import { Shield, Landmark, History, AlertCircle, Download, Code, PieChart, TrendingUp, Wallet, CheckCircle2, Zap, Target, Activity, AlertTriangle, Info, Gavel, Scale, Briefcase } from 'lucide-react';
+import { 
+  Shield, Landmark, History, AlertCircle, Download, Code, 
+  PieChart, TrendingUp, Wallet, CheckCircle2, Zap, Target, 
+  Activity, AlertTriangle, Info, Gavel, Scale, Briefcase,
+  FileText, Search, User, ClipboardList, TrendingDown
+} from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -12,6 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Separator } from "@/components/ui/separator";
 import { cn } from '@/lib/utils';
 
 interface DashboardProps {
@@ -22,15 +28,50 @@ interface DashboardProps {
 export default function Dashboard({ report, onReset }: DashboardProps) {
   const [manualIncome, setManualIncome] = useState<number>(0);
 
-  const estimatedIncome = report.analysis.estimatedIncome;
-  const cap = report.analysis.repaymentCapacity;
   const analysis = report.analysis;
+  const summary = report.summary;
+  const estimatedIncome = analysis.estimatedIncome;
+  const cap = analysis.repaymentCapacity;
+  const ea = analysis.enquiryAnalysis;
 
   const foirValue = useMemo(() => {
     const income = manualIncome || estimatedIncome.max;
     if (income <= 0) return 0;
     return (analysis.totalEmi / income) * 100;
   }, [manualIncome, estimatedIncome.max, analysis.totalEmi]);
+
+  const underwriterNotes = useMemo(() => {
+    const score = summary.score.value || 'N/A';
+    const vintageY = Math.floor(analysis.vintage / 12);
+    const vintageM = analysis.vintage % 12;
+    const risk = analysis.riskAssessment.status;
+    
+    let notes = `Applicant has a bureau score of ${score} with a credit vintage of ${vintageY}Y ${vintageM}M. `;
+    
+    if (analysis.maxDpd > 0) {
+      notes += `Historical repayment behavior shows ${analysis.historicalRisk} risk with a peak DPD of ${analysis.maxDpd}. `;
+    } else {
+      notes += `The historical repayment history is clean. `;
+    }
+
+    if (analysis.dpdLast12Months > 0) {
+      notes += `Recent delinquency is present with ${analysis.dpdLast12Months} DPD in the last 12 months. `;
+    } else {
+      notes += `Recent 12-month performance is stable with no reported delinquency. `;
+    }
+
+    if (analysis.totalOverdue > 0) {
+      notes += `Critical Note: Active overdue balances of ₹${analysis.totalOverdue.toLocaleString()} are currently reported across ${analysis.activeDelinquentAccounts} accounts. `;
+    }
+
+    notes += `Credit seeking behavior is assessed as ${analysis.enquiryRisk} with ${analysis.enquiryAnalysis.last12Months} enquiries in the last 12 months. `;
+    
+    notes += `Repayment capacity suggests an estimated monthly income range of ₹${analysis.estimatedIncome.min.toLocaleString()} to ₹${analysis.estimatedIncome.max.toLocaleString()}. `;
+
+    notes += `Overall bureau profile is assessed as ${risk} ${analysis.riskAssessment.recommendation ? `(${analysis.riskAssessment.recommendation})` : ''} primarily due to ${analysis.riskAssessment.reasons.join(', ')}.`;
+
+    return notes;
+  }, [analysis, summary]);
 
   const downloadJson = () => {
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(report, null, 2));
@@ -41,8 +82,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
     downloadAnchorNode.click();
     downloadAnchorNode.remove();
   };
-
-  const ea = analysis.enquiryAnalysis;
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-700">
@@ -103,250 +142,265 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-        <Card className="bento-card border-primary/20 bg-gradient-to-br from-card to-primary/5 flex flex-col justify-center items-center py-8">
-          <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-4">Bureau Score</p>
-          <div className="text-6xl font-headline font-bold text-primary">{report.summary.score.value || 'N/A'}</div>
-          <Badge variant="outline" className={cn(
-            "mt-4 border-primary/30",
-            report.summary.score.value && report.summary.score.value > 750 ? "text-green-500" : "text-primary"
-          )}>
-            {report.summary.score.value ? (report.summary.score.value > 750 ? 'Excellent' : report.summary.score.value > 700 ? 'Good' : 'Average') : 'Not Found'}
-          </Badge>
-        </Card>
-
-        <Card className="bento-card flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Historical Peak DPD</p>
-            <History className="w-4 h-4 text-primary" />
-          </div>
-          <div className="mt-4">
-            <div className="text-4xl font-headline font-bold text-foreground">{analysis.maxDpd}</div>
-            <div className="flex flex-col gap-0.5 mt-1">
-               <p className={cn("text-[10px] font-bold uppercase", 
-                  analysis.historicalRisk === 'Clean' ? 'text-green-500' : 'text-destructive'
-               )}>
-                  {analysis.historicalRisk} Severity
-               </p>
-               <p className="text-[9px] font-medium text-muted-foreground">
-                  Active Peak: <span className={cn(analysis.activeAccountPeakDPD > 30 ? "text-destructive font-bold" : "")}>{analysis.activeAccountPeakDPD}</span>
-               </p>
-            </div>
-          </div>
-        </Card>
-
-        <Card className="bento-card flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Recent 12M DPD</p>
-            <Activity className="w-4 h-4 text-accent" />
-          </div>
-          <div className="mt-4">
-            <div className="text-4xl font-headline font-bold text-foreground">{analysis.dpdLast12Months}</div>
-            <p className={cn("text-[10px] font-bold mt-1 uppercase", 
-              analysis.recentRisk === 'Low Risk' ? 'text-green-500' : 'text-destructive'
-            )}>
-              {analysis.recentRisk}
-            </p>
-          </div>
-        </Card>
-
-        <Card className="bento-card flex flex-col justify-between bg-accent/5 border-accent/20">
-          <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Recovery Trend</p>
-            <Target className="w-4 h-4 text-accent" />
-          </div>
-          <div className="mt-4">
-            <div className="text-lg font-headline font-bold text-foreground leading-tight">{analysis.recoveryTrend}</div>
-            {analysis.recoveryTrend.includes('Caution') && (
-              <div className="flex items-center gap-1.5 mt-2 text-destructive">
-                <AlertTriangle className="w-3.5 h-3.5" />
-                <span className="text-[9px] font-bold uppercase tracking-tighter">High Risk Active Debt</span>
-              </div>
-            )}
-            <p className="text-[10px] text-muted-foreground mt-2">
-              Based on Historic vs Recent window performance.
-            </p>
-          </div>
-        </Card>
-      </div>
-
-      {/* Decision Section */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <Card className="md:col-span-2 bento-card flex flex-col md:flex-row gap-8 items-center bg-card">
-           <div className="flex flex-col items-center text-center md:items-start md:text-left gap-2 min-w-[200px]">
-              <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Risk Assessment</p>
-              <div className={cn(
-                "text-2xl font-headline font-bold px-4 py-2 rounded-xl",
-                analysis.riskAssessment.status === 'Low Risk' ? "bg-green-500/10 text-green-500" :
-                analysis.riskAssessment.status === 'Very High Risk' ? "bg-destructive/10 text-destructive" :
-                "bg-orange-500/10 text-orange-500"
-              )}>
-                {analysis.riskAssessment.status}
-              </div>
-              {analysis.riskAssessment.recommendation && (
-                <p className="text-[10px] text-destructive font-bold uppercase mt-1 flex items-center gap-1">
-                  <AlertCircle className="w-3 h-3" /> {analysis.riskAssessment.recommendation}
-                </p>
-              )}
-           </div>
-           
-           <div className="flex-1 space-y-3">
-              <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2 flex items-center gap-2">
-                <Gavel className="w-3.5 h-3.5" /> Policy Evidence
-              </p>
-              <div className="space-y-2">
-                {analysis.riskAssessment.reasons.map((reason, i) => (
-                  <div key={i} className="flex items-start gap-2.5 p-2.5 rounded-lg bg-muted/20 border border-border/50">
-                    <div className={cn(
-                      "w-1.5 h-1.5 rounded-full mt-1.5 shrink-0",
-                      analysis.riskAssessment.status === 'Low Risk' ? "bg-green-500" : "bg-orange-500"
-                    )} />
-                    <span className="text-xs font-medium text-foreground leading-tight">{reason}</span>
-                  </div>
-                ))}
-              </div>
-           </div>
-        </Card>
-
-        <Card className="bento-card flex flex-col justify-between bg-gradient-to-br from-card to-accent/5">
-           <div className="flex justify-between items-start">
-             <div className="space-y-1">
-               <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Bureau Strength</p>
-               <h4 className={cn(
-                 "text-lg font-headline font-bold",
-                 analysis.strengthScore.value > 70 ? "text-green-500" : analysis.strengthScore.value > 40 ? "text-primary" : "text-destructive"
-               )}>{analysis.strengthScore.level}</h4>
-             </div>
-             <Scale className="w-4 h-4 text-accent" />
-           </div>
-           
-           <div className="mt-6 space-y-4">
-              <div className="flex justify-between items-end mb-1">
-                <span className="text-[10px] font-bold uppercase text-muted-foreground">Profile Quality Score</span>
-                <span className="text-xl font-bold font-headline">{analysis.strengthScore.value}</span>
-              </div>
-              <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
-                <div 
-                  className={cn(
-                    "h-full transition-all duration-1000",
-                    analysis.strengthScore.value > 70 ? "bg-green-500" : analysis.strengthScore.value > 40 ? "bg-primary" : "bg-destructive"
-                  )} 
-                  style={{ width: `${analysis.strengthScore.value}%` }} 
-                />
-              </div>
-              <p className="text-[10px] text-muted-foreground leading-relaxed">
-                Aggregated from vintage, repayment depth, score stability, and active defaults.
-              </p>
-           </div>
-        </Card>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <Card className="md:col-span-1 bento-card space-y-6">
-          <div className="space-y-2">
-            <h3 className="font-headline font-bold flex items-center gap-2">
-              <Landmark className="w-4 h-4 text-primary" />
-              Underwriting FOIR
-            </h3>
-            <p className="text-xs text-muted-foreground">Relative to {report.summary.reportDate.value}</p>
-          </div>
-          
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="income" className="text-xs uppercase font-bold text-muted-foreground">Net Monthly Salary (₹)</Label>
-              <Input 
-                id="income" 
-                type="number" 
-                placeholder={`Using Estimate: ₹${estimatedIncome.max}`} 
-                value={manualIncome || ''} 
-                onChange={(e) => setManualIncome(Number(e.target.value))}
-                className="bg-muted/30 border-border"
-              />
-            </div>
-
-            <div className="pt-4 border-t border-border">
-              <div className="flex justify-between items-end mb-2">
-                <span className="text-sm font-medium">FOIR Result</span>
-                <span className={cn(
-                  "text-xl font-bold font-headline",
-                  foirValue > 50 ? "text-destructive" : foirValue > 40 ? "text-yellow-500" : "text-green-500"
-                )}>
-                  {foirValue.toFixed(1)}%
-                </span>
-              </div>
-              <Progress value={foirValue} className="h-2" />
-              <div className="mt-4 space-y-2">
-                <div className="flex justify-between text-[10px] uppercase font-bold text-muted-foreground">
-                  <span>Total EMI Obligation</span>
-                  <span className="text-foreground">₹{analysis.totalEmi.toLocaleString()}</span>
-                </div>
-                <div className="flex justify-between text-[10px] uppercase font-bold text-muted-foreground">
-                  <span>Active Personal Loans</span>
-                  <span className="text-foreground">{analysis.activePersonalLoans}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </Card>
-
-        <Card className="md:col-span-2 bento-card">
-          <div className="flex items-center justify-between mb-6">
-            <h3 className="font-headline font-bold flex items-center gap-2 text-foreground">
-              <History className="w-4 h-4 text-primary" />
-              Historical Repayment Capacity
-            </h3>
-            <Badge variant="secondary" className="text-[10px]">Weighted Engine</Badge>
-          </div>
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            <div className="space-y-4">
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Repayment capacity is calculated by weighting recently closed loans alongside active ones. This reflects the borrower's demonstrated ability to service debt in the last 24 months.
-              </p>
-              
-              <div className="space-y-2 pt-2">
-                <div className="flex justify-between text-[11px] font-bold">
-                  <span className="text-muted-foreground uppercase">Current EMI Capacity</span>
-                  <span className="text-foreground">₹{cap.currentEMI.toLocaleString()}</span>
-                </div>
-                <div className="flex justify-between text-[11px] font-bold">
-                  <span className="text-muted-foreground uppercase">Historical (24M)</span>
-                  <span className="text-foreground">₹{cap.historicalEMI.toLocaleString()}</span>
-                </div>
-                <div className="flex justify-between text-[13px] font-bold border-t border-dashed pt-2 mt-2">
-                  <span className="text-primary uppercase flex items-center gap-1.5"><Zap className="w-3.5 h-3.5" /> Weighted Capacity</span>
-                  <span className="text-primary">₹{cap.weightedEMICapacity.toLocaleString()}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-2.5">
-              <p className="text-[10px] uppercase font-bold text-muted-foreground tracking-widest mb-1">Income Estimates (by FOIR %)</p>
-              {[
-                { label: "Est. @ 40% FOIR", val: cap.estimatedIncome40 },
-                { label: "Est. @ 50% FOIR", val: cap.estimatedIncome50 },
-                { label: "Est. @ 60% FOIR", val: cap.estimatedIncome60 },
-                { label: "Est. @ 70% FOIR", val: cap.estimatedIncome70 },
-              ].map((item, i) => (
-                <div key={i} className="flex justify-between items-center p-2.5 rounded-lg bg-muted/20 border border-border/50">
-                  <span className="text-[10px] uppercase font-bold text-muted-foreground">{item.label}</span>
-                  <span className="text-sm font-bold">₹{item.val.toLocaleString()}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      <Tabs defaultValue="loans" className="w-full">
-        <TabsList className="bg-card border mb-6 h-auto p-1">
+      <Tabs defaultValue="summary" className="w-full">
+        <TabsList className="bg-card border mb-6 h-auto p-1 overflow-x-auto w-full justify-start md:w-auto">
+          <TabsTrigger value="summary" className="px-6 py-2 flex items-center gap-2">
+            <ClipboardList className="w-4 h-4" /> Summary
+          </TabsTrigger>
           <TabsTrigger value="loans" className="px-6 py-2">Accounts ({report.accounts.length})</TabsTrigger>
-          <TabsTrigger value="enquiries" className="px-6 py-2">Enquiry List ({report.enquiries.length})</TabsTrigger>
+          <TabsTrigger value="enquiries" className="px-6 py-2">Enquiries ({report.enquiries.length})</TabsTrigger>
           <TabsTrigger value="underwriting" className="px-6 py-2">Underwriting</TabsTrigger>
           <TabsTrigger value="raw" className="px-6 py-2">Audit Log</TabsTrigger>
         </TabsList>
 
+        <TabsContent value="summary" className="space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {/* Bureau Overview */}
+            <Card className="bento-card space-y-4">
+              <div className="flex items-center gap-2 text-primary">
+                <Shield className="w-5 h-5" />
+                <h3 className="font-headline font-bold">Bureau Overview</h3>
+              </div>
+              <div className="space-y-3">
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-muted-foreground">Bureau Score</span>
+                  <span className="font-bold">{summary.score.value || 'N/A'}</span>
+                </div>
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-muted-foreground">Profile Strength</span>
+                  <Badge variant={analysis.strengthScore.value > 70 ? 'outline' : 'destructive'} className={analysis.strengthScore.value > 70 ? "text-green-500 border-green-500" : ""}>
+                    {analysis.strengthScore.level}
+                  </Badge>
+                </div>
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-muted-foreground">Credit Vintage</span>
+                  <span className="font-bold">{Math.floor(analysis.vintage/12)}Y {analysis.vintage%12}M</span>
+                </div>
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-muted-foreground">Active Accounts</span>
+                  <span className="font-bold">{analysis.activeLoanCount}</span>
+                </div>
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-muted-foreground">Total Outstanding</span>
+                  <span className="font-bold text-accent">₹{analysis.totalOutstanding.toLocaleString()}</span>
+                </div>
+              </div>
+            </Card>
+
+            {/* Repayment Behaviour */}
+            <Card className="bento-card space-y-4">
+              <div className="flex items-center gap-2 text-primary">
+                <Activity className="w-5 h-5" />
+                <h3 className="font-headline font-bold">Repayment Behaviour</h3>
+              </div>
+              <div className="space-y-3">
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-muted-foreground">Historical Peak DPD</span>
+                  <Badge variant={analysis.maxDpd > 30 ? 'destructive' : 'outline'} className="font-mono">
+                    {analysis.maxDpd}
+                  </Badge>
+                </div>
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-muted-foreground">Recent 12M DPD</span>
+                  <Badge variant={analysis.dpdLast12Months > 0 ? 'destructive' : 'outline'} className="font-mono">
+                    {analysis.dpdLast12Months}
+                  </Badge>
+                </div>
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-muted-foreground">Recovery Trend</span>
+                  <span className="font-bold text-xs">{analysis.recoveryTrend}</span>
+                </div>
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-muted-foreground">Active Delinquent</span>
+                  <span className={cn("font-bold", analysis.activeDelinquentAccounts > 0 ? "text-destructive" : "")}>
+                    {analysis.activeDelinquentAccounts}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-muted-foreground">Current Overdue</span>
+                  <span className={cn("font-bold", analysis.totalOverdue > 0 ? "text-destructive" : "")}>
+                    ₹{analysis.totalOverdue.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+            </Card>
+
+            {/* Income & Capacity */}
+            <Card className="bento-card space-y-4">
+              <div className="flex items-center gap-2 text-primary">
+                <Wallet className="w-5 h-5" />
+                <h3 className="font-headline font-bold">Income & Capacity</h3>
+              </div>
+              <div className="space-y-3">
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-muted-foreground">Likely Range</span>
+                  <span className="font-bold text-green-500">₹{estimatedIncome.min.toLocaleString()} - ₹{estimatedIncome.max.toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-muted-foreground">Weighted Capacity</span>
+                  <span className="font-bold">₹{cap.weightedEMICapacity.toLocaleString()}</span>
+                </div>
+                <div className="pt-2">
+                  <p className="text-[10px] text-muted-foreground uppercase font-bold mb-2">FOIR Estimates (Monthly)</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="bg-muted/30 p-1.5 rounded text-center">
+                      <p className="text-[9px] text-muted-foreground">40% FOIR</p>
+                      <p className="text-xs font-bold">₹{cap.estimatedIncome40.toLocaleString()}</p>
+                    </div>
+                    <div className="bg-muted/30 p-1.5 rounded text-center">
+                      <p className="text-[9px] text-muted-foreground">60% FOIR</p>
+                      <p className="text-xs font-bold">₹{cap.estimatedIncome60.toLocaleString()}</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </Card>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Enquiry Behaviour */}
+            <Card className="bento-card space-y-4">
+              <div className="flex items-center gap-2 text-primary">
+                <Search className="w-5 h-5" />
+                <h3 className="font-headline font-bold">Enquiry Behaviour</h3>
+              </div>
+              <div className="grid grid-cols-3 md:grid-cols-6 gap-2">
+                {[
+                  { label: "1M", val: ea.last1Month },
+                  { label: "3M", val: ea.last3Months },
+                  { label: "6M", val: ea.last6Months },
+                  { label: "12M", val: ea.last12Months },
+                  { label: "24M", val: ea.last24Months },
+                  { label: "Total", val: ea.total },
+                ].map((b, i) => (
+                  <div key={i} className="flex flex-col items-center bg-muted/20 rounded-lg py-2 border">
+                    <span className="text-[9px] font-bold text-muted-foreground uppercase">{b.label}</span>
+                    <span className="text-sm font-bold">{b.val}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="flex justify-between items-center p-3 rounded-lg bg-card border border-primary/10">
+                <div className="flex items-center gap-2">
+                  <TrendingUp className="w-4 h-4 text-accent" />
+                  <span className="text-xs font-medium">Credit Seeking Behaviour</span>
+                </div>
+                <Badge variant={analysis.enquiryRisk === 'Low' ? 'outline' : 'destructive'} className={analysis.enquiryRisk === 'Low' ? "text-green-500 border-green-500" : ""}>
+                  {analysis.enquiryRisk === 'Low' ? 'Low Activity' : analysis.enquiryRisk + ' Activity'}
+                </Badge>
+              </div>
+            </Card>
+
+            {/* Underwriter Notes */}
+            <Card className="bento-card border-primary/20 bg-gradient-to-br from-card to-primary/5">
+              <div className="flex items-center gap-2 text-primary mb-4">
+                <FileText className="w-5 h-5" />
+                <h3 className="font-headline font-bold">Underwriter Notes</h3>
+              </div>
+              <div className="bg-background/80 backdrop-blur-sm p-4 rounded-xl border border-border/50 text-sm leading-relaxed text-foreground shadow-inner min-h-[140px]">
+                {underwriterNotes}
+              </div>
+              <div className="mt-4 flex items-center gap-2 text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
+                <Zap className="w-3.5 h-3.5" /> Generated by Vigil Analysis Engine
+              </div>
+            </Card>
+          </div>
+
+          {/* Master Risk Matrix */}
+          <Card className="bento-card">
+            <div className="flex items-center gap-2 text-primary mb-6">
+              <Gavel className="w-5 h-5" />
+              <h3 className="font-headline font-bold">Credit Policy Assessment</h3>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {[
+                { label: "Bureau Strength", val: analysis.strengthScore.level, color: analysis.strengthScore.value > 70 ? "text-green-500" : "text-primary" },
+                { label: "Historical Risk", val: analysis.historicalRisk, color: analysis.historicalRisk === 'Clean' ? "text-green-500" : "text-destructive" },
+                { label: "Recent 12M Risk", val: analysis.recentRisk, color: analysis.recentRisk === 'Low Risk' ? "text-green-500" : "text-destructive" },
+                { label: "Overall Policy", val: analysis.riskAssessment.status, color: analysis.riskAssessment.status === 'Low Risk' ? "text-green-500" : "text-orange-500" },
+              ].map((m, i) => (
+                <div key={i} className="flex flex-col p-4 rounded-xl bg-muted/20 border">
+                  <span className="text-[10px] uppercase font-bold text-muted-foreground mb-1">{m.label}</span>
+                  <span className={cn("text-lg font-headline font-bold", m.color)}>{m.val}</span>
+                </div>
+              ))}
+            </div>
+            {analysis.riskAssessment.recommendation && (
+              <div className="mt-6 flex items-center gap-3 p-4 rounded-xl bg-destructive/5 border border-destructive/20 text-destructive">
+                <AlertTriangle className="w-5 h-5" />
+                <p className="text-sm font-bold uppercase tracking-tight">{analysis.riskAssessment.recommendation}</p>
+              </div>
+            )}
+          </Card>
+        </TabsContent>
+
         <TabsContent value="loans">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6">
+            <Card className="bento-card border-primary/20 bg-gradient-to-br from-card to-primary/5 flex flex-col justify-center items-center py-8">
+              <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-4">Bureau Score</p>
+              <div className="text-6xl font-headline font-bold text-primary">{report.summary.score.value || 'N/A'}</div>
+              <Badge variant="outline" className={cn(
+                "mt-4 border-primary/30",
+                report.summary.score.value && report.summary.score.value > 750 ? "text-green-500" : "text-primary"
+              )}>
+                {report.summary.score.value ? (report.summary.score.value > 750 ? 'Excellent' : report.summary.score.value > 700 ? 'Good' : 'Average') : 'Not Found'}
+              </Badge>
+            </Card>
+
+            <Card className="bento-card flex flex-col justify-between">
+              <div className="flex justify-between items-start">
+                <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Historical Peak DPD</p>
+                <History className="w-4 h-4 text-primary" />
+              </div>
+              <div className="mt-4">
+                <div className="text-4xl font-headline font-bold text-foreground">{analysis.maxDpd}</div>
+                <div className="flex flex-col gap-0.5 mt-1">
+                  <p className={cn("text-[10px] font-bold uppercase", 
+                      analysis.historicalRisk === 'Clean' ? 'text-green-500' : 'text-destructive'
+                  )}>
+                      {analysis.historicalRisk} Severity
+                  </p>
+                  <p className="text-[9px] font-medium text-muted-foreground">
+                      Active Peak: <span className={cn(analysis.activeAccountPeakDPD > 30 ? "text-destructive font-bold" : "")}>{analysis.activeAccountPeakDPD}</span>
+                  </p>
+                </div>
+              </div>
+            </Card>
+
+            <Card className="bento-card flex flex-col justify-between">
+              <div className="flex justify-between items-start">
+                <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Recent 12M DPD</p>
+                <Activity className="w-4 h-4 text-accent" />
+              </div>
+              <div className="mt-4">
+                <div className="text-4xl font-headline font-bold text-foreground">{analysis.dpdLast12Months}</div>
+                <p className={cn("text-[10px] font-bold mt-1 uppercase", 
+                  analysis.recentRisk === 'Low Risk' ? 'text-green-500' : 'text-destructive'
+                )}>
+                  {analysis.recentRisk}
+                </p>
+              </div>
+            </Card>
+
+            <Card className="bento-card flex flex-col justify-between bg-accent/5 border-accent/20">
+              <div className="flex justify-between items-start">
+                <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Recovery Trend</p>
+                <Target className="w-4 h-4 text-accent" />
+              </div>
+              <div className="mt-4">
+                <div className="text-lg font-headline font-bold text-foreground leading-tight">{analysis.recoveryTrend}</div>
+                {analysis.recoveryTrend.includes('Caution') && (
+                  <div className="flex items-center gap-1.5 mt-2 text-destructive">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    <span className="text-[9px] font-bold uppercase tracking-tighter">High Risk Active Debt</span>
+                  </div>
+                )}
+                <p className="text-[10px] text-muted-foreground mt-2">
+                  Based on Historic vs Recent window performance.
+                </p>
+              </div>
+            </Card>
+          </div>
+
           <Card className="bento-card p-0 overflow-hidden">
             <div className="overflow-x-auto">
               <Table>
@@ -523,6 +577,84 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                        </div>
                     ))}
                  </div>
+              </Card>
+           </div>
+
+           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-6">
+              <Card className="md:col-span-1 bento-card space-y-6">
+                <div className="space-y-2">
+                  <h3 className="font-headline font-bold flex items-center gap-2">
+                    <Landmark className="w-4 h-4 text-primary" />
+                    Underwriting FOIR
+                  </h3>
+                  <p className="text-xs text-muted-foreground">Relative to {report.summary.reportDate.value}</p>
+                </div>
+                
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="income" className="text-xs uppercase font-bold text-muted-foreground">Net Monthly Salary (₹)</Label>
+                    <Input 
+                      id="income" 
+                      type="number" 
+                      placeholder={`Using Estimate: ₹${estimatedIncome.max}`} 
+                      value={manualIncome || ''} 
+                      onChange={(e) => setManualIncome(Number(e.target.value))}
+                      className="bg-muted/30 border-border"
+                    />
+                  </div>
+
+                  <div className="pt-4 border-t border-border">
+                    <div className="flex justify-between items-end mb-2">
+                      <span className="text-sm font-medium">FOIR Result</span>
+                      <span className={cn(
+                        "text-xl font-bold font-headline",
+                        foirValue > 50 ? "text-destructive" : foirValue > 40 ? "text-yellow-500" : "text-green-500"
+                      )}>
+                        {foirValue.toFixed(1)}%
+                      </span>
+                    </div>
+                    <Progress value={foirValue} className="h-2" />
+                  </div>
+                </div>
+              </Card>
+
+              <Card className="md:col-span-2 bento-card">
+                <div className="flex items-center justify-between mb-6">
+                  <h3 className="font-headline font-bold flex items-center gap-2 text-foreground">
+                    <History className="w-4 h-4 text-primary" />
+                    Historical Repayment Capacity
+                  </h3>
+                  <Badge variant="secondary" className="text-[10px]">Weighted Engine</Badge>
+                </div>
+                
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                  <div className="space-y-4">
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Repayment capacity is calculated by weighting recently closed loans alongside active ones.
+                    </p>
+                    <div className="space-y-2 pt-2">
+                      <div className="flex justify-between text-[11px] font-bold">
+                        <span className="text-muted-foreground uppercase">Weighted Capacity</span>
+                        <span className="text-primary">₹{cap.weightedEMICapacity.toLocaleString()}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <p className="text-[10px] uppercase font-bold text-muted-foreground tracking-widest mb-1">Income Estimates (by FOIR %)</p>
+                    {[
+                      { label: "Est. @ 40% FOIR", val: cap.estimatedIncome40 },
+                      { label: "Est. @ 50% FOIR", val: cap.estimatedIncome50 },
+                      { label: "Est. @ 60% FOIR", val: cap.estimatedIncome60 },
+                      { label: "Est. @ 70% FOIR", val: cap.estimatedIncome70 },
+                    ].map((item, i) => (
+                      <div key={i} className="flex justify-between items-center p-2 rounded-lg bg-muted/20 border border-border/50">
+                        <span className="text-[10px] uppercase font-bold text-muted-foreground">{item.label}</span>
+                        <span className="text-xs font-bold">₹{item.val.toLocaleString()}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </Card>
            </div>
         </TabsContent>
