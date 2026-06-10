@@ -20,7 +20,7 @@ function estimateEMI(p: number, annualRate: number | null, n: number | null): nu
   return Math.round(emi);
 }
 
-function calculateRepaymentCapacity(accounts: LoanAccount[], reportDate: Date): RepaymentCapacity {
+function calculateRepaymentCapacity(accounts: LoanAccount[], reportDate: Date, imputedIncome: { min: number, max: number } | null = null): RepaymentCapacity {
   let currentEMI = 0;
   let historicalEMI = 0;
   let weightedEMICapacity = 0;
@@ -28,9 +28,10 @@ function calculateRepaymentCapacity(accounts: LoanAccount[], reportDate: Date): 
   accounts.forEach(acc => {
     let emi = acc.emi.value;
     if (emi <= 0) {
-      // For CRIF, we fallback to estimation if EMI is not provided
-      emi = estimateEMI(acc.sanctionAmount.value, acc.interestRate.value, 36); // Default 36 months for estimation
+      // For CRIF, we fallback to estimation if EMI is not provided but we have sanctioned amount
+      emi = estimateEMI(acc.sanctionAmount.value, acc.interestRate.value || 12, 36); 
     }
+    
     if (emi <= 0) return;
 
     const closedDateStr = acc.closedDate.value;
@@ -55,6 +56,22 @@ function calculateRepaymentCapacity(accounts: LoanAccount[], reportDate: Date): 
     }
   });
 
+  // If we have imputed income, we calculate FOIR capacities based on the income
+  // to align with the Dashboard's expectation of seeing FOIR-based capacity limits
+  if (imputedIncome && imputedIncome.max > 0) {
+    const income = imputedIncome.max;
+    return {
+      currentEMI,
+      historicalEMI,
+      weightedEMICapacity: Math.round(weightedEMICapacity),
+      estimatedIncome40: Math.round(income * 0.4),
+      estimatedIncome50: Math.round(income * 0.5),
+      estimatedIncome60: Math.round(income * 0.6),
+      estimatedIncome70: Math.round(income * 0.7)
+    };
+  }
+
+  // Fallback: Estimate income required for the current EMI load (Matches CIBIL logic)
   return {
     currentEMI,
     historicalEMI,
@@ -108,7 +125,7 @@ export function calculateCrifAnalysis(
       settlementRisk = 'High';
     }
 
-    const isActive = !closedDateStr && !status.includes('closed') && bal > 0;
+    const isActive = !closedDateStr && !status.includes('closed') && (bal > 0 || overdue > 0);
     if (isActive) {
       activeLoanCount++;
       totalEmi += acc.emi.value;
@@ -139,7 +156,6 @@ export function calculateCrifAnalysis(
           activeAccountPeakDPD = val;
         }
         
-        // Month difference calculation for CRIF
         if (record.month !== 'N/A') {
             const [m, y] = record.month.split('-').map(Number);
             const fullYear = y < 50 ? 2000 + y : 1900 + y;
@@ -178,7 +194,6 @@ export function calculateCrifAnalysis(
   enquiries.forEach(e => {
     const eDate = parseDate(e.date.value);
     const diffDays = getDiffDays(referenceDate, eDate);
-    const purpose = e.purpose.value.toLowerCase();
     if (diffDays >= 0) {
       if (diffDays <= 30) enquiryBuckets.last1Month++;
       if (diffDays <= 90) enquiryBuckets.last3Months++;
@@ -187,16 +202,10 @@ export function calculateCrifAnalysis(
       if (diffDays <= 730) enquiryBuckets.last24Months++;
       if (diffDays <= 1095) enquiryBuckets.last36Months++;
     }
-    if (purpose.includes('personal')) enquiryBuckets.typeCounts.personalLoan++;
-    else if (purpose.includes('credit card')) enquiryBuckets.typeCounts.creditCard++;
-    else if (purpose.includes('auto') || purpose.includes('car')) enquiryBuckets.typeCounts.autoLoan++;
-    else if (purpose.includes('consumer')) enquiryBuckets.typeCounts.consumerLoan++;
-    else enquiryBuckets.typeCounts.other++;
   });
 
-  const repaymentCapacity = calculateRepaymentCapacity(accounts, referenceDate);
+  const repaymentCapacity = calculateRepaymentCapacity(accounts, referenceDate, imputedIncome);
   
-  // CRIF INCOME ESTIMATION LOGIC
   let estimatedIncome: EstimatedIncome;
   if (imputedIncome) {
     estimatedIncome = {
@@ -296,8 +305,8 @@ export function calculateCrifAnalysis(
     enquiryAnalysis: enquiryBuckets,
     estimatedIncome,
     repaymentCapacity,
-    systemConfidence: 0,
     profileCompleteness: 0,
+    systemConfidence: 0,
     riskAssessment: { status, reasons, recommendation },
     strengthScore: { level, value: Math.round(strength) }
   };
