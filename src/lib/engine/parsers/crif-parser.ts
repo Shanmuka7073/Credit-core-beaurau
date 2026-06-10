@@ -113,11 +113,18 @@ export class CrifParser {
     const audit: string[] = [];
     
     // CRITICAL: Stop extraction at the "-END OF REPORT-" boundary
-    const endMarker = "-END OF REPORT-";
-    const endIdx = text.indexOf(endMarker);
+    const endMarkers = ["-END OF REPORT-", "Appendix", "GLOSSARY"];
+    let endIdx = -1;
+    for (const marker of endMarkers) {
+      const idx = text.indexOf(marker);
+      if (idx !== -1 && (endIdx === -1 || idx < endIdx)) {
+        endIdx = idx;
+      }
+    }
+
     const textToSearch = endIdx !== -1 ? text.substring(0, endIdx) : text;
     if (endIdx !== -1) {
-      audit.push(`Found boundary: ${endMarker} at index ${endIdx}`);
+      audit.push(`Found end boundary at index ${endIdx}`);
     }
 
     // Locate the dedicated CRIF enquiry section using specific headers
@@ -134,7 +141,7 @@ export class CrifParser {
     for (const header of sectionHeaders) {
       const match = textToSearch.match(header);
       if (match) {
-        startIdx = match.index!;
+        startIdx = match.index! + match[0].length;
         headerUsed = match[0];
         audit.push(`Enquiry section located = YES (${headerUsed})`);
         break;
@@ -147,11 +154,21 @@ export class CrifParser {
     }
 
     // Isolate the chunk from the start of the section to the end boundary
-    const enquirySectionContent = textToSearch.substring(startIdx);
+    // Also stop if another major section like "ACCOUNT INFORMATION" starts
+    const nextSectionMatch = textToSearch.substring(startIdx).match(/ACCOUNT\s+INFORMATION/i);
+    const enquiryBlockLimit = nextSectionMatch ? nextSectionMatch.index! : textToSearch.length - startIdx;
+    const enquirySectionContent = textToSearch.substring(startIdx, startIdx + enquiryBlockLimit);
     
-    // Pattern to catch rows. CRIF can have Institution-Date-Purpose-Amount or Date-Purpose-Amount
+    audit.push(`Enquiry block length: ${enquirySectionContent.length} characters`);
+
+    // Patterns to catch rows. 
+    // CRIF Format: Institution | Type | Date | Purpose | Amount
+    // or Date | Purpose | Amount
     const rowRegex = /(\d{2}[-/]\d{2}[-/]\d{4})\s+([A-Z0-9\s&.,\-]+?)\s+([\d,]+|-)/gi;
-    const altRowRegex = /([A-Z0-9\s&.,\-]{3,50})\s+(\d{2}[-/]\d{2}[-/]\d{4})\s+([A-Z0-9\s&.,\-]+?)\s+([\d,]+|-)/gi;
+    
+    // Updated altRowRegex to handle the optional "Type" column sitting between Institution and Date
+    // Format: [Institution] [Type] [Date] [Purpose] [Amount]
+    const altRowRegex = /([A-Z0-9\s&.,\-]{2,50})\s+(?:[A-Z]{2,3}\s+)?(\d{2}[-/]\d{2}[-/]\d{4})\s+([A-Z0-9\s&.,\-]+?)\s+([\d,]+|-)/gi;
 
     let match;
     let rejectedCount = 0;
@@ -167,10 +184,10 @@ export class CrifParser {
       if (isYearLabel) monthTableCount++;
       if (isVariationRow) rejectedCount++;
       
-      return !isMonthRow && !isYearLabel && !isVariationRow && purpose.length >= 3;
+      return !isMonthRow && !isYearLabel && !isVariationRow && purpose.length >= 2;
     };
 
-    // Use altRowRegex first as it's more specific for the format: Institution | Type | Date | Purpose | Amount
+    // Use altRowRegex first
     altRowRegex.lastIndex = 0;
     while ((match = altRowRegex.exec(enquirySectionContent)) !== null) {
       const institution = match[1].trim();
@@ -189,7 +206,7 @@ export class CrifParser {
       }
     }
 
-    // If no enquiries found with Alt pattern, try standard pattern
+    // Fallback to rowRegex if still 0
     if (enquiries.length === 0) {
       rowRegex.lastIndex = 0;
       while ((match = rowRegex.exec(enquirySectionContent)) !== null) {
@@ -209,13 +226,12 @@ export class CrifParser {
       }
     }
 
-    audit.push(`Enquiry rows found = ${enquiries.length}`);
+    audit.push(`Enquiry rows detected = ${enquiries.length}`);
     audit.push(`Rows rejected (Variations/Invalid) = ${rejectedCount}`);
     audit.push(`Rows rejected (Repayment Table Detection) = ${monthTableCount}`);
 
-    // Failsafe: Noise check
-    if (rejectedCount + monthTableCount > (enquiries.length * 2) && enquiries.length > 5) {
-      audit.push("CRIF enquiry extraction failsafe: noise-to-signal ratio too high.");
+    if (enquiries.length === 0 && enquirySectionContent.length > 50) {
+      console.log("DEBUG: Enquiry section found but no rows extracted. Content:", enquirySectionContent);
     }
 
     const sortedEnquiries = enquiries.sort((a, b) => {
