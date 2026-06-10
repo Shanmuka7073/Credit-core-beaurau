@@ -104,29 +104,81 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
             <div className="flex gap-2">
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <div className="flex flex-col items-end px-3 py-1.5 rounded-lg bg-card border border-border shadow-sm cursor-help">
+                  <div className="flex flex-col items-end px-3 py-1.5 rounded-lg bg-card border border-border shadow-sm cursor-help hover:border-primary/50 transition-colors">
                     <span className="text-[9px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1">
                       Profile Comp. <Info className="w-2.5 h-2.5" />
                     </span>
                     <span className="text-sm font-headline font-bold text-foreground">{analysis.profileCompleteness}%</span>
                   </div>
                 </TooltipTrigger>
-                <TooltipContent className="max-w-[200px]">
-                  <p className="text-xs">Measures how many identity fields were extracted from the report.</p>
+                <TooltipContent className="w-64 p-4 space-y-2">
+                  <div className="flex items-center gap-2 border-b pb-2">
+                    <User className="w-4 h-4 text-primary" />
+                    <p className="font-bold text-xs uppercase tracking-tight">Profile Completeness</p>
+                  </div>
+                  <p className="text-[10px] text-muted-foreground leading-relaxed">
+                    Measures the presence of Identity (PII) data. Calculated as (Fields Extracted / 9 Expected Fields).
+                  </p>
+                  <div className="space-y-1 pt-1">
+                    <p className="text-[9px] font-bold uppercase text-muted-foreground">Components (approx. 11% each):</p>
+                    <ul className="text-[9px] grid grid-cols-2 gap-x-2 gap-y-0.5 list-disc pl-3">
+                      <li className={report.applicant.name.value ? "text-green-500" : ""}>Name</li>
+                      <li className={report.applicant.pan.value ? "text-green-500" : ""}>PAN</li>
+                      <li className={report.applicant.dob.value ? "text-green-500" : ""}>DOB</li>
+                      <li className={report.summary.score.value ? "text-green-500" : ""}>Bureau Score</li>
+                      <li className={report.applicant.mobile.value ? "text-green-500" : ""}>Mobile</li>
+                      <li className={report.applicant.address.value ? "text-green-500" : ""}>Address</li>
+                      <li className={report.applicant.gender.value ? "text-green-500" : ""}>Gender</li>
+                      <li className={report.applicant.email.value ? "text-green-500" : ""}>Email</li>
+                      <li className={report.summary.reportDate.value ? "text-green-500" : ""}>Report Date</li>
+                    </ul>
+                  </div>
                 </TooltipContent>
               </Tooltip>
 
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <div className="flex flex-col items-end px-3 py-1.5 rounded-lg bg-card border border-primary/20 shadow-sm cursor-help">
+                  <div className="flex flex-col items-end px-3 py-1.5 rounded-lg bg-card border border-primary/20 shadow-sm cursor-help hover:border-primary/80 transition-colors">
                     <span className="text-[9px] font-bold text-primary uppercase tracking-wider flex items-center gap-1">
                       System Conf. <Info className="w-2.5 h-2.5" />
                     </span>
                     <span className="text-sm font-headline font-bold text-primary">{analysis.systemConfidence}%</span>
                   </div>
                 </TooltipTrigger>
-                <TooltipContent className="max-w-[250px]">
-                  <p className="text-xs">Measures parser confidence across identity, accounts, DPD, enquiries, summary, and underwriting calculations.</p>
+                <TooltipContent className="w-64 p-4 space-y-3">
+                  <div className="flex items-center gap-2 border-b pb-2">
+                    <Zap className="w-4 h-4 text-primary" />
+                    <p className="font-bold text-xs uppercase tracking-tight">System Confidence Index</p>
+                  </div>
+                  <p className="text-[10px] text-muted-foreground leading-relaxed">
+                    Measures engine reliability by checking sectional anchors and tradeline verification.
+                  </p>
+                  <div className="space-y-2">
+                    <div className="flex justify-between items-center text-[10px]">
+                      <span className="text-muted-foreground">Identity (PII)</span>
+                      <span className="font-bold">20% Weight</span>
+                    </div>
+                    <div className="flex justify-between items-center text-[10px]">
+                      <span className="text-muted-foreground">Accounts (Summary vs Details)</span>
+                      <span className="font-bold">20% Weight</span>
+                    </div>
+                    <div className="flex justify-between items-center text-[10px]">
+                      <span className="text-muted-foreground">Payment History (DPD)</span>
+                      <span className="font-bold">20% Weight</span>
+                    </div>
+                    <div className="flex justify-between items-center text-[10px]">
+                      <span className="text-muted-foreground">Enquiry Section Capture</span>
+                      <span className="font-bold">15% Weight</span>
+                    </div>
+                    <div className="flex justify-between items-center text-[10px]">
+                      <span className="text-muted-foreground">Summary Section Anchors</span>
+                      <span className="font-bold">15% Weight</span>
+                    </div>
+                    <div className="flex justify-between items-center text-[10px]">
+                      <span className="text-muted-foreground">Income Logic Validation</span>
+                      <span className="font-bold">10% Weight</span>
+                    </div>
+                  </div>
                 </TooltipContent>
               </Tooltip>
             </div>
@@ -534,7 +586,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                       {[
                         { label: "Personal Loans", val: ea.typeCounts.personalLoan },
                         { label: "Credit Cards", val: ea.typeCounts.creditCard },
-                        { label: "Business Loans", val: ea.typeCounts.other }, // Business often falls in other or is classified similarly
+                        { label: "Business Loans", val: ea.typeCounts.other },
                         { label: "Other", val: ea.typeCounts.other },
                       ].map((t, i) => (
                         <div key={i} className="p-3 rounded-lg bg-muted/20 border">
