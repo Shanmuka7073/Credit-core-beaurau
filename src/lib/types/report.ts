@@ -4,6 +4,11 @@ export interface ConfidentValue<T> {
   confidence: number;
 }
 
+export interface DpdRecord {
+  dpd: string;
+  month: string;
+}
+
 export interface LoanAccount {
   institutionName: ConfidentValue<string>;
   loanType: ConfidentValue<string>;
@@ -11,13 +16,17 @@ export interface LoanAccount {
   ownershipType: ConfidentValue<string>;
   openDate: ConfidentValue<string | null>;
   lastPaymentDate: ConfidentValue<string | null>;
+  closedDate: ConfidentValue<string | null>;
+  reportedDate: ConfidentValue<string | null>;
   currentBalance: ConfidentValue<number>;
   sanctionAmount: ConfidentValue<number>;
   overdueAmount: ConfidentValue<number>;
   emi: ConfidentValue<number>;
   interestRate: ConfidentValue<number | null>;
   tenure: ConfidentValue<number | null>;
+  paymentFrequency: ConfidentValue<string | null>;
   accountStatus: ConfidentValue<string>;
+  dpdHistory: DpdRecord[];
   dpdStrings?: string[];
 }
 
@@ -37,6 +46,11 @@ export interface CreditSummary {
   writtenOffAccounts: ConfidentValue<number>;
   settledAccounts: ConfidentValue<number>;
   totalOverdue: ConfidentValue<number>;
+  zeroBalanceAccounts: ConfidentValue<number>;
+  highCreditAmount: ConfidentValue<number>;
+  currentOutstanding: ConfidentValue<number>;
+  recentAccountDate: ConfidentValue<string | null>;
+  oldestAccountDate: ConfidentValue<string | null>;
 }
 
 export interface ApplicantDetails {
