@@ -94,9 +94,9 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           <div className="mt-4">
             <div className="text-4xl font-headline font-bold text-foreground">{analysis.maxDpd}</div>
             <p className={cn("text-[10px] font-bold mt-1 uppercase", 
-              analysis.historicalRisk === 'Low' ? 'text-green-500' : 'text-destructive'
+              analysis.historicalRisk === 'Clean' ? 'text-green-500' : 'text-destructive'
             )}>
-              {analysis.historicalRisk} Risk Profiling
+              {analysis.historicalRisk} Severity
             </p>
           </div>
         </Card>
@@ -109,9 +109,9 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           <div className="mt-4">
             <div className="text-4xl font-headline font-bold text-foreground">{analysis.dpdLast12Months}</div>
             <p className={cn("text-[10px] font-bold mt-1 uppercase", 
-              analysis.recentRisk === 'Low' ? 'text-green-500' : 'text-destructive'
+              analysis.recentRisk === 'Low Risk' ? 'text-green-500' : 'text-destructive'
             )}>
-              {analysis.recentRisk} Risk Window
+              {analysis.recentRisk}
             </p>
           </div>
         </Card>
@@ -124,7 +124,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           <div className="mt-4">
             <div className="text-lg font-headline font-bold text-foreground leading-tight">{analysis.recoveryTrend}</div>
             <p className="text-[10px] text-muted-foreground mt-2">
-              Based on Historic vs Recent servicing delta.
+              Based on Historic vs Recent window performance.
             </p>
           </div>
         </Card>

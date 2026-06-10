@@ -55,14 +55,17 @@ export class ReportEngine {
       const freq = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_PMT_FREQ);
 
       const dpdHistory: DpdRecord[] = [];
-      // Targeted extraction for DPD/Asset Class section only
-      const dpdSectionMatch = block.match(/DAYS PAST DUE\/ASSET CLASSIFICATION\s*(.*?)\s*(?=ADDRESS|$)/i);
+      // STRICT EXTRACTION: Only within the DPD history section of the account block
+      const dpdSectionMatch = block.match(/DAYS PAST DUE\/ASSET CLASSIFICATION\s*(.*?)\s*(?=ADDRESS|ACCOUNT|$)/i);
       if (dpdSectionMatch) {
         const dpdSection = dpdSectionMatch[1];
-        const dpdRegex = /((?:\d{3}|XXX))\s*(\d{2}-\d{2})/g;
+        // Regex for numeric DPDs and known asset classes. Only numeric will be used in calculations.
+        const dpdRegex = /((?:\d{3}|XXX|STD|SMA|SUB|LSS|DBT))\s*(\d{2}-\d{2})/g;
         let dpdMatch;
         while ((dpdMatch = dpdRegex.exec(dpdSection)) !== null) {
-          dpdHistory.push({ dpd: dpdMatch[1], month: dpdMatch[2] });
+          const val = dpdMatch[1];
+          // We capture it, but the calculator filters it.
+          dpdHistory.push({ dpd: val, month: dpdMatch[2] });
         }
       }
 
@@ -93,6 +96,7 @@ export class ReportEngine {
 
   private static extractEnquiries(text: string): Enquiry[] {
     const enquiries: Enquiry[] = [];
+    // Strict table row extraction
     const rowRegex = /([A-Z0-9\s&.,\-]{3,50})\s+(\d{2}-\d{2}-\d{4})\s+([A-Z \-]+)\s+([\d,]+|-)/gi;
     let match;
     while ((match = rowRegex.exec(text)) !== null) {
@@ -114,7 +118,7 @@ export class ReportEngine {
     const normalizedText = this.normalizeText(text);
     const bureau = this.determineBureau(normalizedText);
     const reportDateRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.REPORT_DATE);
-    const reportDateStr = reportDateRes.value || new Date().toLocaleDateString('en-IN');
+    const reportDateStr = reportDateRes.value || new Date().toLocaleDateString('en-IN').replace(/\//g, '-');
 
     const applicant: ApplicantDetails = {
       name: this.extractValue(normalizedText, PATTERNS.IDENTITY.NAME),
@@ -130,7 +134,7 @@ export class ReportEngine {
     const enquiries = this.extractEnquiries(normalizedText);
     const scoreRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.SCORE);
     
-    const analysis = calculateAnalysis(accounts, enquiries, reportDateStr, parseInt(scoreRes.value));
+    const analysis = calculateAnalysis(accounts, enquiries, reportDateStr, scoreRes.value ? parseInt(scoreRes.value) : null);
 
     // Calculate system accuracy (Confidence Metric)
     let totalFields = 0;
@@ -148,7 +152,7 @@ export class ReportEngine {
     analysis.systemConfidence = totalFields > 0 ? Math.round((extractedFields / totalFields) * 100) : 0;
 
     const summary: CreditSummary = {
-      score: { value: parseInt(scoreRes.value) || null, confidence: scoreRes.confidence },
+      score: { value: scoreRes.value ? parseInt(scoreRes.value) : null, confidence: scoreRes.confidence },
       reportDate: { value: reportDateStr, confidence: reportDateRes.confidence || 100 },
       totalAccounts: { value: accounts.length, confidence: 100 },
       activeAccounts: { value: analysis.activeLoanCount, confidence: 100 },

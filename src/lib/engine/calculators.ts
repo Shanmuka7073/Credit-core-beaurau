@@ -35,20 +35,18 @@ function calculateRepaymentCapacity(accounts: LoanAccount[], reportDate: Date): 
     if (!isClosed && acc.currentBalance.value > 0) {
       currentEMI += emi;
       weightedEMICapacity += emi;
-    } else {
-      if (closedDateStr) {
-        const closedDate = parseDate(closedDateStr);
-        const diffDays = getDiffDays(reportDate, closedDate);
-        const monthsAgo = diffDays / 30;
+    } else if (closedDateStr) {
+      const closedDate = parseDate(closedDateStr);
+      const diffDays = getDiffDays(reportDate, closedDate);
+      const monthsAgo = diffDays / 30;
 
-        if (monthsAgo >= 0 && monthsAgo <= 24) {
-          historicalEMI += emi;
-          let weight = 0;
-          if (monthsAgo <= 6) weight = 1.0;
-          else if (monthsAgo <= 12) weight = 0.75;
-          else if (monthsAgo <= 24) weight = 0.50;
-          weightedEMICapacity += emi * weight;
-        }
+      if (monthsAgo >= 0 && monthsAgo <= 24) {
+        historicalEMI += emi;
+        let weight = 0;
+        if (monthsAgo <= 6) weight = 1.0;
+        else if (monthsAgo <= 12) weight = 0.75;
+        else if (monthsAgo <= 24) weight = 0.50;
+        weightedEMICapacity += emi * weight;
       }
     }
   });
@@ -162,7 +160,7 @@ export function calculateAnalysis(
   let maxDpd = 0;
   let dpdLast12Months = 0;
   let oldestDate: Date | null = null;
-  let settlementRisk: 'Low' | 'Medium' | 'High' = 'Low';
+  let settlementRisk: 'Low' | 'High' = 'Low';
 
   accounts.forEach(acc => {
     const bal = acc.currentBalance.value;
@@ -176,6 +174,7 @@ export function calculateAnalysis(
       settlementRisk = 'High';
     }
 
+    // ACTIVE RULE: no closedDate AND balance > 0
     const isActive = !closedDateStr && bal > 0;
     if (isActive) {
       activeLoanCount++;
@@ -197,12 +196,18 @@ export function calculateAnalysis(
 
     acc.dpdHistory.forEach(record => {
       const val = parseInt(record.dpd);
+      // ONLY NUMERIC VALUES ARE VALID DPD
       if (!isNaN(val)) {
         if (val > maxDpd) maxDpd = val;
+        
+        // Month is in "MM-YY" format
         const [m, y] = record.month.split('-').map(Number);
         const fullYear = y < 50 ? 2000 + y : 1900 + y;
-        const recordDate = new Date(fullYear, m - 1);
-        if (recordDate >= twelveMonthsAgo && recordDate <= referenceDate) {
+        const recordDate = new Date(fullYear, m - 1, 1);
+        
+        // Window check relative to reportDate
+        const diffMonths = (referenceDate.getFullYear() - recordDate.getFullYear()) * 12 + (referenceDate.getMonth() - recordDate.getMonth());
+        if (diffMonths >= 0 && diffMonths <= 12) {
           if (val > dpdLast12Months) dpdLast12Months = val;
         }
       }
@@ -250,16 +255,26 @@ export function calculateAnalysis(
     else enquiryBuckets.typeCounts.other++;
   });
 
-  const getRisk = (val: number) => val > 90 ? 'Very High' : val > 30 ? 'High' : val > 0 ? 'Medium' : 'Low';
-  const historicalRisk = getRisk(maxDpd);
-  const recentRisk = getRisk(dpdLast12Months);
+  // HISTORICAL SEVERITY
+  let historicalRisk = 'Clean';
+  if (maxDpd > 360) historicalRisk = 'Critical';
+  else if (maxDpd > 180) historicalRisk = 'Severe';
+  else if (maxDpd > 90) historicalRisk = 'High';
+  else if (maxDpd > 30) historicalRisk = 'Moderate';
+  else if (maxDpd > 0) historicalRisk = 'Mild';
 
-  let recoveryTrend: CreditAnalysis['recoveryTrend'] = 'No Major Delinquency';
-  if (maxDpd > 90) {
-    recoveryTrend = dpdLast12Months === 0 ? 'Recovered Borrower' : dpdLast12Months > 30 ? 'Ongoing Delinquency' : 'Recovering';
-  } else if (dpdLast12Months > maxDpd && dpdLast12Months > 0) {
-    recoveryTrend = 'Deteriorating';
-  }
+  // RECENT RISK (12M)
+  let recentRisk = 'Low Risk';
+  if (dpdLast12Months > 90) recentRisk = 'High Risk';
+  else if (dpdLast12Months > 30) recentRisk = 'Moderate Risk';
+  else if (dpdLast12Months > 0) recentRisk = 'Mild Risk';
+
+  // RECOVERY TREND
+  let recoveryTrend = 'No Major Delinquency';
+  if (maxDpd === 0 && dpdLast12Months === 0) recoveryTrend = 'Clean Bureau';
+  else if (maxDpd > 90 && dpdLast12Months === 0) recoveryTrend = 'Recovered Borrower';
+  else if (maxDpd > 90 && dpdLast12Months > 0) recoveryTrend = 'Ongoing Delinquency';
+  else if (dpdLast12Months < maxDpd && dpdLast12Months > 0) recoveryTrend = 'Improving';
 
   const l12Enq = enquiryBuckets.last12Months;
   const enquiryRisk = l12Enq > 25 ? 'Very High' : l12Enq > 15 ? 'High' : l12Enq > 5 ? 'Medium' : 'Low';
@@ -292,6 +307,6 @@ export function calculateAnalysis(
     enquiryAnalysis: enquiryBuckets,
     estimatedIncome,
     repaymentCapacity,
-    systemConfidence: 0 // Will be set by engine
+    systemConfidence: 0
   };
 }

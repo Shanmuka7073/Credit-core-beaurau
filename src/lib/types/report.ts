@@ -100,11 +100,11 @@ export interface EstimatedIncome {
 
 export interface CreditAnalysis {
   foir: number;
-  historicalRisk: 'Low' | 'Medium' | 'High' | 'Very High';
-  recentRisk: 'Low' | 'Medium' | 'High' | 'Very High';
-  recoveryTrend: 'Recovered Borrower' | 'Ongoing Delinquency' | 'No Major Delinquency' | 'Deteriorating';
+  historicalRisk: string; // Clean, Mild, Moderate, High, Severe, Critical
+  recentRisk: string; // Low Risk, Mild Risk, Moderate Risk, High Risk
+  recoveryTrend: string; // Recovered Borrower, Ongoing Delinquency, Clean Bureau, Improving, No Major Delinquency
   enquiryRisk: 'Low' | 'Medium' | 'High' | 'Very High';
-  settlementRisk: 'Low' | 'Medium' | 'High';
+  settlementRisk: 'Low' | 'High';
   vintage: number; // in months
   creditUtilization: number;
   activeLoanCount: number;
