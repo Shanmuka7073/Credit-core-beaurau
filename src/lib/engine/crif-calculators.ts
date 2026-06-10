@@ -14,9 +14,11 @@ function getDiffDays(d1: Date, d2: Date) {
 }
 
 function estimateEMI(p: number, annualRate: number | null, n: number | null): number {
-  if (p <= 0 || !annualRate || !n || n <= 0) return 0;
-  const r = (annualRate / 12) / 100;
-  const emi = (p * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
+  if (p <= 0) return 0;
+  const rate = annualRate || 18; // Default to 18% if missing
+  const months = n || 36; // Default to 36 months if missing
+  const r = (rate / 12) / 100;
+  const emi = (p * r * Math.pow(1 + r, months)) / (Math.pow(1 + r, months) - 1);
   return Math.round(emi);
 }
 
@@ -27,9 +29,9 @@ function calculateRepaymentCapacity(accounts: LoanAccount[], reportDate: Date, i
 
   accounts.forEach(acc => {
     let emi = acc.emi.value;
-    if (emi <= 0) {
+    if (emi <= 0 && acc.sanctionAmount.value > 0) {
       // For CRIF, we fallback to estimation if EMI is not provided but we have sanctioned amount
-      emi = estimateEMI(acc.sanctionAmount.value, acc.interestRate.value || 12, 36); 
+      emi = estimateEMI(acc.sanctionAmount.value, acc.interestRate.value, acc.tenure.value); 
     }
     
     if (emi <= 0) return;
@@ -56,8 +58,7 @@ function calculateRepaymentCapacity(accounts: LoanAccount[], reportDate: Date, i
     }
   });
 
-  // If we have imputed income, we calculate FOIR capacities based on the income
-  // to align with the Dashboard's expectation of seeing FOIR-based capacity limits
+  // If we have imputed income, the FOIR buckets MUST be driven by the income estimate
   if (imputedIncome && imputedIncome.max > 0) {
     const income = imputedIncome.max;
     return {
@@ -71,7 +72,7 @@ function calculateRepaymentCapacity(accounts: LoanAccount[], reportDate: Date, i
     };
   }
 
-  // Fallback: Estimate income required for the current EMI load (Matches CIBIL logic)
+  // Fallback: Estimate income required for the current EMI load
   return {
     currentEMI,
     historicalEMI,
@@ -128,7 +129,11 @@ export function calculateCrifAnalysis(
     const isActive = !closedDateStr && !status.includes('closed') && (bal > 0 || overdue > 0);
     if (isActive) {
       activeLoanCount++;
-      totalEmi += acc.emi.value;
+      let emi = acc.emi.value;
+      if (emi <= 0 && sanction > 0) {
+        emi = estimateEMI(sanction, acc.interestRate.value, acc.tenure.value);
+      }
+      totalEmi += emi;
       totalOutstanding += bal;
       totalOverdue += overdue;
       if (overdue > 0) activeDelinquentAccounts++;
