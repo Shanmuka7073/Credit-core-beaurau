@@ -1,3 +1,4 @@
+
 export interface ConfidentValue<T> {
   value: T;
   confidence: number;
@@ -8,7 +9,7 @@ export interface LoanAccount {
   loanType: ConfidentValue<string>;
   accountNumber: ConfidentValue<string>;
   ownershipType: ConfidentValue<string>;
-  openDate: ConfidentValue<string>;
+  openDate: ConfidentValue<string | null>;
   currentBalance: ConfidentValue<number>;
   sanctionAmount: ConfidentValue<number>;
   emi: ConfidentValue<number>;
@@ -24,8 +25,8 @@ export interface Enquiry {
 }
 
 export interface CreditSummary {
-  score: ConfidentValue<number>;
-  reportDate: ConfidentValue<string>;
+  score: ConfidentValue<number | null>;
+  reportDate: ConfidentValue<string | null>;
   totalAccounts: ConfidentValue<number>;
   activeAccounts: ConfidentValue<number>;
   closedAccounts: ConfidentValue<number>;
@@ -34,11 +35,11 @@ export interface CreditSummary {
 }
 
 export interface ApplicantDetails {
-  name: ConfidentValue<string>;
-  dob: ConfidentValue<string>;
-  pan: ConfidentValue<string>;
-  mobile: ConfidentValue<string>;
-  address: ConfidentValue<string>;
+  name: ConfidentValue<string | null>;
+  dob: ConfidentValue<string | null>;
+  pan: ConfidentValue<string | null>;
+  mobile: ConfidentValue<string | null>;
+  address: ConfidentValue<string | null>;
 }
 
 export interface CreditAnalysis {
