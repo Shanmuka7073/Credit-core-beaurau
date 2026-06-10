@@ -159,6 +159,7 @@ export class CrifParser {
 
   public static async parse(text: string, source: ExtractedReport['source']): Promise<ExtractedReport> {
     const normalizedText = this.normalizeText(text);
+    const identityAudit: string[] = ["=== IDENTITY EXTRACTION AUDIT ==="];
     
     let reportDateRes = this.extractValue(normalizedText, CRIF_PATTERNS.ISSUE_DATE);
     const reportDateStr = reportDateRes.value || new Date().toLocaleDateString('en-IN').replace(/\//g, '-');
@@ -166,12 +167,18 @@ export class CrifParser {
     const applicant: ApplicantDetails = {
       name: this.extractValue(normalizedText, CRIF_PATTERNS.IDENTITY.NAME),
       dob: this.extractValue(normalizedText, CRIF_PATTERNS.IDENTITY.DOB),
-      gender: { value: null, confidence: 0 },
+      gender: this.extractValue(normalizedText, CRIF_PATTERNS.IDENTITY.GENDER),
       pan: this.extractValue(normalizedText, CRIF_PATTERNS.IDENTITY.PAN),
       mobile: this.extractValue(normalizedText, CRIF_PATTERNS.IDENTITY.MOBILE),
-      email: { value: null, confidence: 0 },
-      address: { value: null, confidence: 0 },
+      email: this.extractValue(normalizedText, CRIF_PATTERNS.IDENTITY.EMAIL),
+      address: this.extractValue(normalizedText, CRIF_PATTERNS.IDENTITY.ADDRESS),
     };
+
+    // Audit identity fields
+    if (applicant.mobile.value) identityAudit.push("Mobile Extracted: YES"); else identityAudit.push("Mobile Extracted: NO (Identity Extraction Failure)");
+    if (applicant.address.value) identityAudit.push("Address Extracted: YES"); else identityAudit.push("Address Extracted: NO (Identity Extraction Failure)");
+    if (applicant.gender.value) identityAudit.push("Gender Extracted: YES"); else identityAudit.push("Gender Extracted: NO (Identity Extraction Failure)");
+    if (applicant.email.value) identityAudit.push("Email Extracted: YES"); else identityAudit.push("Email Extracted: NO (Identity Extraction Failure)");
 
     const { accounts, audit: accountAudit } = this.extractAccounts(normalizedText);
     const { enquiries, audit: enquiryAudit } = this.extractEnquiries(text);
@@ -245,7 +252,7 @@ export class CrifParser {
 
     const incConf = imputedIncome ? 100 : 50;
     sysConf += incConf * 0.10;
-    confAudit.push(`6. Income (10% wt): Imputation found: ${imputedIncome ? 'YES' : 'NO'}. Reliability: ${incConf}% contributes ${(incConf * 0.10).toFixed(1)}%`);
+    confAudit.push(`6. Income (10% wt): Imputation found: ${incConf}%. Reliability: ${incConf}% contributes ${(incConf * 0.10).toFixed(1)}%`);
 
     analysis.systemConfidence = Math.round(sysConf);
     confAudit.push(`Total System Confidence: ${analysis.systemConfidence}%`);
@@ -255,6 +262,8 @@ export class CrifParser {
       ...imputationAudit,
       `Calculated FOIR: ${analysis.foir.toFixed(1)}%`,
       `Estimation Method: ${analysis.estimatedIncome.methodsUsed.join(', ')}`,
+      "",
+      ...identityAudit,
       "",
       ...confAudit,
       "",

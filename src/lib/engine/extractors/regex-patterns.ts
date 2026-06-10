@@ -51,10 +51,13 @@ export const CRIF_PATTERNS = {
   APP_ID: /Application\s+ID:\s*([A-Z0-9-]+)/i,
   ISSUE_DATE: /Date\s+of\s+Issue:\s*(\d{2}-\d{2}-\d{4})/i,
   IDENTITY: {
-    NAME: /Name:\s*(.*?)\sDOB\/Age:/is,
+    NAME: /Name:\s*(.*?)\s*DOB\/Age:/is,
     DOB: /DOB\/Age:\s*(\d{2}-\d{2}-\d{4})/i,
-    PAN: /([A-Z]{5}[0-9]{4}[A-Z])\s*PAN/i,
-    MOBILE: /\b[6-9]\d{9}\b/
+    PAN: /([A-Z]{5}[0-9]{4}[A-Z])\s*(\[PAN\]|PAN)/i,
+    MOBILE: /Phone\s+Numbers:\s*(\d{10})/i,
+    GENDER: /Gender:\s*(MALE|FEMALE)?\s*Father:/i,
+    EMAIL: /Email\s+ID\(s\):\s*(.*?)\s*Current\s+Address:/is,
+    ADDRESS: /Current\s+Address:\s*(.*?)\s*Other\s+Address:/is
   },
   SCORE: /PERFORM\s+CONSUMER\s+2.0\s+300-900\s+(\d{3})/i,
   SCORE_FALLBACK: /CRIF\s+HM\s+ScoreS.*?(\d{3})/is,
@@ -78,9 +81,9 @@ export const CRIF_PATTERNS = {
     FIELD_OWNERSHIP: /Ownership:\s*([A-Z]+)/i,
     FIELD_DISBURSED_DATE: /Disbursed\s+Date:\s*(\d{2}-\d{2}-\d{4})/i,
     FIELD_BALANCE: /Current\s+Balance:\s*([\d,]+)/i,
-    FIELD_DISB_AMT: /Disbd?\s+Amt\/High\s+Credit:\s*([\d,]+)/i,
+    FIELD_DISB_AMT: /(?:Disbd?\s+Amt\/High\s+Credit|Disbursed\s+Amount)\s*:\s*([\d,]+)/i,
     FIELD_OVERDUE: /Overdue\s+Amt:\s*([\d,]+)/i,
-    FIELD_EMI: /(?:Instl?Amt\/Freq|Installment\s*Amount)\s*:\s*([\d,]+)/i,
+    FIELD_EMI: /(?:Instl?Amt\/Freq|Installment\s*Amount|InstAmt)\s*:\s*([\d,]+)/i,
     FIELD_INTEREST: /Interest\s+Rate:\s*([\d.]+)/i,
     FIELD_STATUS: /Account\s+Status\s*:\s*([A-Z\s]+?)(?=\s+[A-Z]+:|$)/i,
     FIELD_CLOSED: /(?:Date\s+Closed|Close\s+Date)\s*[:-]?\s*(\d{2}[-/]\d{2}[-/]\d{4})/i,
