@@ -9,7 +9,7 @@ import {
   PieChart, TrendingUp, Wallet, CheckCircle2, Zap, Target, 
   Activity, AlertTriangle, Info, Gavel, Scale, Briefcase,
   FileText, Search, User, ClipboardList, TrendingDown,
-  XCircle
+  XCircle, CreditCard
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
@@ -171,7 +171,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
 
         <TabsContent value="summary" className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {/* Bureau Overview */}
             <Card className="bento-card space-y-4">
               <div className="flex items-center gap-2 text-primary">
                 <Shield className="w-5 h-5" />
@@ -203,7 +202,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
               </div>
             </Card>
 
-            {/* Repayment Behaviour */}
             <Card className="bento-card space-y-4">
               <div className="flex items-center gap-2 text-primary">
                 <Activity className="w-5 h-5" />
@@ -241,7 +239,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
               </div>
             </Card>
 
-            {/* Income & Capacity */}
             <Card className="bento-card space-y-4">
               <div className="flex items-center gap-2 text-primary">
                 <Wallet className="w-5 h-5" />
@@ -274,7 +271,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Enquiry Behaviour */}
             <Card className="bento-card space-y-4">
               <div className="flex items-center gap-2 text-primary">
                 <Search className="w-5 h-5" />
@@ -306,7 +302,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
               </div>
             </Card>
 
-            {/* Underwriter Notes */}
             <Card className="bento-card border-primary/20 bg-gradient-to-br from-card to-primary/5">
               <div className="flex items-center gap-2 text-primary mb-4">
                 <FileText className="w-5 h-5" />
@@ -321,7 +316,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
             </Card>
           </div>
 
-          {/* Master Risk Matrix */}
           <Card className="bento-card">
             <div className="flex items-center gap-2 text-primary mb-6">
               <Gavel className="w-5 h-5" />
@@ -382,9 +376,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                       )}>
                           {analysis.historicalRisk} Severity
                       </p>
-                      <p className="text-[9px] font-medium text-muted-foreground">
-                          Active Peak: <span className={cn(analysis.activeAccountPeakDPD > 30 ? "text-destructive font-bold" : "")}>{analysis.activeAccountPeakDPD}</span>
-                      </p>
                     </div>
                   </div>
                 </Card>
@@ -417,9 +408,6 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                         <span className="text-[9px] font-bold uppercase tracking-tighter">High Risk Active Debt</span>
                       </div>
                     )}
-                    <p className="text-[10px] text-muted-foreground mt-2">
-                      Based on Historic vs Recent window performance.
-                    </p>
                   </div>
                 </Card>
               </div>
@@ -461,7 +449,9 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                             </div>
                           </TableCell>
                           <TableCell className="text-right">
-                            <p className="text-[11px] font-bold text-accent">₹{acc.emi.value.toLocaleString()}</p>
+                            <p className="text-[11px] font-bold text-accent">
+                              {acc.emi.value > 0 ? `₹${acc.emi.value.toLocaleString()}` : <span className="text-muted-foreground italic">Unknown</span>}
+                            </p>
                           </TableCell>
                           <TableCell className="text-center">
                             <Badge variant={acc.closedDate.value || acc.currentBalance.value <= 0 ? 'secondary' : 'outline'} className="text-[9px] px-2 py-0">
@@ -491,47 +481,90 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           )}
         </TabsContent>
 
-        <TabsContent value="enquiries">
-           <Card className="bento-card p-0 overflow-hidden">
-             <div className="grid grid-cols-2 md:grid-cols-5 gap-4 p-4 bg-muted/20 border-b">
-               {[
-                 { label: "1 Month", val: ea.last1Month },
-                 { label: "3 Months", val: ea.last3Months },
-                 { label: "6 Months", val: ea.last6Months },
-                 { label: "12 Months", val: ea.last12Months },
-                 { label: "36 Months", val: ea.last36Months },
-               ].map((b, i) => (
-                 <div key={i} className="flex flex-col">
-                   <span className="text-[10px] uppercase font-bold text-muted-foreground">{b.label}</span>
-                   <span className="text-lg font-bold">{b.val}</span>
-                 </div>
-               ))}
-             </div>
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="bg-muted/30">
-                    <TableHead>Date</TableHead>
-                    <TableHead>Institution</TableHead>
-                    <TableHead>Purpose</TableHead>
-                    <TableHead className="text-right">Amount</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {report.enquiries.map((enq, idx) => (
-                    <TableRow key={idx}>
-                      <TableCell className="text-xs font-medium">{enq.date.value}</TableCell>
-                      <TableCell className="text-xs font-bold">{enq.institutionName.value}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground uppercase">{enq.purpose.value}</TableCell>
-                      <TableCell className="text-xs font-bold text-right">
-                        {enq.amount.value > 0 ? `₹${enq.amount.value.toLocaleString()}` : '-'}
-                      </TableCell>
-                    </TableRow>
+        <TabsContent value="enquiries" className="space-y-6">
+           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <Card className="bento-card p-0 overflow-hidden">
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-4 p-4 bg-muted/20 border-b">
+                  {[
+                    { label: "1 Month", val: ea.last1Month },
+                    { label: "3 Months", val: ea.last3Months },
+                    { label: "6 Months", val: ea.last6Months },
+                    { label: "12 Months", val: ea.last12Months },
+                    { label: "24 Months", val: ea.last24Months },
+                  ].map((b, i) => (
+                    <div key={i} className="flex flex-col">
+                      <span className="text-[10px] uppercase font-bold text-muted-foreground">{b.label}</span>
+                      <span className="text-lg font-bold">{b.val}</span>
+                    </div>
                   ))}
-                </TableBody>
-              </Table>
-            </div>
-          </Card>
+                </div>
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-muted/30">
+                        <TableHead>Date</TableHead>
+                        <TableHead>Institution</TableHead>
+                        <TableHead>Purpose</TableHead>
+                        <TableHead className="text-right">Amount</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {report.enquiries.map((enq, idx) => (
+                        <TableRow key={idx}>
+                          <TableCell className="text-xs font-medium">{enq.date.value}</TableCell>
+                          <TableCell className="text-xs font-bold">{enq.institutionName.value}</TableCell>
+                          <TableCell className="text-xs text-muted-foreground uppercase">{enq.purpose.value}</TableCell>
+                          <TableCell className="text-xs font-bold text-right">
+                            {enq.amount.value > 0 ? `₹${enq.amount.value.toLocaleString()}` : '-'}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </Card>
+
+              <Card className="bento-card space-y-6">
+                <div className="flex items-center gap-2 text-primary">
+                  <TrendingUp className="w-5 h-5" />
+                  <h3 className="font-headline font-bold">Enquiry Risk Analysis</h3>
+                </div>
+                <div className="space-y-4">
+                   <div className="grid grid-cols-2 gap-4">
+                      {[
+                        { label: "Personal Loans", val: ea.typeCounts.personalLoan },
+                        { label: "Credit Cards", val: ea.typeCounts.creditCard },
+                        { label: "Business Loans", val: ea.typeCounts.other }, // Business often falls in other or is classified similarly
+                        { label: "Other", val: ea.typeCounts.other },
+                      ].map((t, i) => (
+                        <div key={i} className="p-3 rounded-lg bg-muted/20 border">
+                          <p className="text-[10px] uppercase font-bold text-muted-foreground mb-1">{t.label}</p>
+                          <p className="text-xl font-bold">{t.val}</p>
+                        </div>
+                      ))}
+                   </div>
+                   <div className="p-4 rounded-xl bg-card border-2 border-primary/20 shadow-inner">
+                      <div className="flex justify-between items-center mb-2">
+                        <span className="text-sm font-bold">Velocity Score</span>
+                        <Badge className={cn(
+                          analysis.enquiryRisk === 'Low' ? "bg-green-500" : 
+                          analysis.enquiryRisk === 'Medium' ? "bg-yellow-500" : "bg-destructive"
+                        )}>
+                          {analysis.enquiryRisk}
+                        </Badge>
+                      </div>
+                      <Progress value={
+                        analysis.enquiryRisk === 'Low' ? 25 : 
+                        analysis.enquiryRisk === 'Medium' ? 50 : 
+                        analysis.enquiryRisk === 'High' ? 75 : 100
+                      } className="h-2" />
+                      <p className="text-[10px] text-muted-foreground mt-3 leading-relaxed italic">
+                        * Based on last 12 months activity. High velocity indicates credit hunger or potential multi-financing.
+                      </p>
+                   </div>
+                </div>
+              </Card>
+           </div>
         </TabsContent>
 
         <TabsContent value="underwriting">
@@ -550,20 +583,24 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                     </h3>
                     <div className="space-y-4">
                         <div className="flex justify-between items-center py-2 border-b">
-                          <span className="text-xs text-muted-foreground uppercase font-bold">Credit Vintage</span>
-                          <span className="text-sm font-bold">{Math.floor(analysis.vintage / 12)}Y {analysis.vintage % 12}M</span>
+                          <span className="text-xs text-muted-foreground uppercase font-bold">Active Loan Count</span>
+                          <span className="text-sm font-bold">{analysis.activeLoanCount}</span>
                         </div>
                         <div className="flex justify-between items-center py-2 border-b">
-                          <span className="text-xs text-muted-foreground uppercase font-bold">Total Sanctioned</span>
-                          <span className="text-sm font-bold">₹{analysis.totalSanctioned.toLocaleString()}</span>
+                          <span className="text-xs text-muted-foreground uppercase font-bold">Active Personal Loans</span>
+                          <span className="text-sm font-bold">{analysis.activePersonalLoans}</span>
+                        </div>
+                        <div className="flex justify-between items-center py-2 border-b">
+                          <span className="text-xs text-muted-foreground uppercase font-bold">Active Credit Cards</span>
+                          <span className="text-sm font-bold">{analysis.activeCreditCards}</span>
+                        </div>
+                        <div className="flex justify-between items-center py-2 border-b">
+                          <span className="text-xs text-muted-foreground uppercase font-bold">Total EMI Obligation</span>
+                          <span className="text-sm font-bold text-accent">₹{analysis.totalEmi.toLocaleString()}</span>
                         </div>
                         <div className="flex justify-between items-center py-2 border-b">
                           <span className="text-xs text-muted-foreground uppercase font-bold">Total Outstanding</span>
                           <span className="text-sm font-bold">₹{analysis.totalOutstanding.toLocaleString()}</span>
-                        </div>
-                        <div className="flex justify-between items-center py-2 border-b">
-                          <span className="text-xs text-muted-foreground uppercase font-bold">Unsecured Exp.</span>
-                          <span className="text-sm font-bold text-orange-500">₹{analysis.unsecuredExposure.toLocaleString()}</span>
                         </div>
                         <div className="flex justify-between items-center py-2 border-b">
                           <span className="text-xs text-muted-foreground uppercase font-bold">Total Overdue</span>
@@ -588,13 +625,15 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                           </div>
                         </div>
                         <div className="flex justify-between items-center p-3 rounded-lg bg-muted/20">
-                          <span className="text-xs font-bold uppercase tracking-wider">Active Account Peak DPD</span>
-                          <Badge variant={analysis.activeAccountPeakDPD > 30 ? "destructive" : "outline"} className="text-[10px]">
-                            {analysis.activeAccountPeakDPD}
+                          <span className="text-xs font-bold uppercase tracking-wider">Enquiry Velocity</span>
+                          <Badge variant={analysis.enquiryRisk === 'Low' ? 'outline' : 'destructive'} className={cn(
+                            "text-[10px]",
+                            analysis.enquiryRisk === 'Low' ? "border-green-500 text-green-500" : ""
+                          )}>
+                            {analysis.enquiryRisk} Risk
                           </Badge>
                         </div>
                         {[
-                          { label: "Enquiry Velocity", value: analysis.enquiryRisk },
                           { label: "Settlement Risk", value: analysis.settlementRisk },
                           { label: "Portfolio Health", value: analysis.activeDelinquentAccounts > 0 ? 'High' : 'Low' },
                         ].map((risk, i) => (

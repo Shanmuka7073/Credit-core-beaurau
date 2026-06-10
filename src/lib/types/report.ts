@@ -116,6 +116,7 @@ export interface CreditAnalysis {
   activeGoldLoans: number;
   activeConsumerLoans: number;
   activeAutoLoans: number;
+  activeCreditCards: number;
   closedLoanCount: number;
   maxDpd: number;
   activeAccountPeakDPD: number;

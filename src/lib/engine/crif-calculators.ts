@@ -3,7 +3,6 @@ import { LoanAccount, CreditAnalysis, Enquiry, EstimatedIncome, RepaymentCapacit
 
 function parseDate(dateStr: string): Date {
   const parts = dateStr.split(/[-/]/).map(Number);
-  // Support both DD-MM-YYYY and DD/MM/YYYY
   if (parts.length !== 3) return new Date();
   const [day, month, year] = parts;
   return new Date(year, month - 1, day);
@@ -15,8 +14,8 @@ function getDiffDays(d1: Date, d2: Date) {
 
 function estimateEMI(p: number, annualRate: number | null, n: number | null): number {
   if (p <= 0) return 0;
-  const rate = annualRate || 18; // Default to 18% if missing
-  const months = n || 36; // Default to 36 months if missing
+  const rate = annualRate || 18;
+  const months = n || 36;
   const r = (rate / 12) / 100;
   const emi = (p * r * Math.pow(1 + r, months)) / (Math.pow(1 + r, months) - 1);
   return Math.round(emi);
@@ -30,7 +29,6 @@ function calculateRepaymentCapacity(accounts: LoanAccount[], reportDate: Date, i
   accounts.forEach(acc => {
     let emi = acc.emi.value;
     if (emi <= 0 && acc.sanctionAmount.value > 0) {
-      // For CRIF, we fallback to estimation if EMI is not provided but we have sanctioned amount
       emi = estimateEMI(acc.sanctionAmount.value, acc.interestRate.value, acc.tenure.value); 
     }
     
@@ -58,7 +56,6 @@ function calculateRepaymentCapacity(accounts: LoanAccount[], reportDate: Date, i
     }
   });
 
-  // If we have imputed income, the FOIR buckets MUST be driven by the income estimate
   if (imputedIncome && imputedIncome.max > 0) {
     const income = imputedIncome.max;
     return {
@@ -72,7 +69,6 @@ function calculateRepaymentCapacity(accounts: LoanAccount[], reportDate: Date, i
     };
   }
 
-  // Fallback: Estimate income required for the current EMI load
   return {
     currentEMI,
     historicalEMI,
@@ -105,6 +101,7 @@ export function calculateCrifAnalysis(
   let activeGoldLoans = 0;
   let activeConsumerLoans = 0;
   let activeAutoLoans = 0;
+  let activeCreditCards = 0;
   let activeDelinquentAccounts = 0;
 
   let maxDpd = 0;
@@ -142,6 +139,7 @@ export function calculateCrifAnalysis(
       if (type.includes('gold')) activeGoldLoans++;
       if (type.includes('consumer')) activeConsumerLoans++;
       if (type.includes('auto') || type.includes('car')) activeAutoLoans++;
+      if (type.includes('credit card')) activeCreditCards++;
 
       if (type.includes('personal') || type.includes('credit card') || type.includes('consumer')) {
         unsecuredExposure += bal;
@@ -199,6 +197,8 @@ export function calculateCrifAnalysis(
   enquiries.forEach(e => {
     const eDate = parseDate(e.date.value);
     const diffDays = getDiffDays(referenceDate, eDate);
+    const purpose = e.purpose.value.toLowerCase();
+    
     if (diffDays >= 0) {
       if (diffDays <= 30) enquiryBuckets.last1Month++;
       if (diffDays <= 90) enquiryBuckets.last3Months++;
@@ -207,6 +207,12 @@ export function calculateCrifAnalysis(
       if (diffDays <= 730) enquiryBuckets.last24Months++;
       if (diffDays <= 1095) enquiryBuckets.last36Months++;
     }
+
+    if (purpose.includes('personal')) enquiryBuckets.typeCounts.personalLoan++;
+    else if (purpose.includes('credit card')) enquiryBuckets.typeCounts.creditCard++;
+    else if (purpose.includes('auto') || purpose.includes('car')) enquiryBuckets.typeCounts.autoLoan++;
+    else if (purpose.includes('consumer')) enquiryBuckets.typeCounts.consumerLoan++;
+    else enquiryBuckets.typeCounts.other++;
   });
 
   const repaymentCapacity = calculateRepaymentCapacity(accounts, referenceDate, imputedIncome);
@@ -220,7 +226,6 @@ export function calculateCrifAnalysis(
       methodsUsed: ['CRIF Income Imputation Range']
     };
   } else {
-    // Fallback logic
     const finalMin = repaymentCapacity.estimatedIncome60 || (totalOutstanding / 24);
     const finalMax = repaymentCapacity.estimatedIncome40 || (totalOutstanding / 12);
     estimatedIncome = {
@@ -296,6 +301,7 @@ export function calculateCrifAnalysis(
     activeGoldLoans,
     activeConsumerLoans,
     activeAutoLoans,
+    activeCreditCards,
     closedLoanCount,
     maxDpd,
     activeAccountPeakDPD,
