@@ -26,14 +26,11 @@ export class CrifParser {
     const accounts: LoanAccount[] = [];
     const audit: string[] = [];
     
-    // Step 1: Detect expected count from summary
     const summaryCountMatch = text.match(CRIF_PATTERNS.SUMMARY.TOTAL_ACCOUNTS);
     const expectedCount = summaryCountMatch ? parseInt(summaryCountMatch[1]) : 0;
     audit.push(`Bureau Summary Expected Accounts: ${expectedCount}`);
 
-    // Step 2: Split by "ACCOUNT INFORMATION"
     const blocks = text.split(CRIF_PATTERNS.ACCOUNTS.BLOCK_SPLITTER);
-    // The first split is everything before the first ACCOUNT INFORMATION
     audit.push(`Total potential blocks found: ${blocks.length - 1}`);
 
     for (let i = 1; i < blocks.length; i++) {
@@ -45,6 +42,7 @@ export class CrifParser {
       const balance = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_BALANCE);
       const disbAmt = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_DISB_AMT);
       const overdue = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_OVERDUE);
+      const emi = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_EMI);
       const interest = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_INTEREST);
       const status = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_STATUS);
       const closed = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_CLOSED);
@@ -56,16 +54,22 @@ export class CrifParser {
         let dpdMatch;
         CRIF_PATTERNS.ACCOUNTS.DPD_CAPTURE.lastIndex = 0;
         while ((dpdMatch = CRIF_PATTERNS.ACCOUNTS.DPD_CAPTURE.exec(dpdSection)) !== null) {
+          let dpdVal = dpdMatch[1];
+          // Map Standard/Safe codes to 000 for analysis consistency
+          if (dpdVal === 'STD') dpdVal = '000';
+          
           dpdHistory.push({
-            dpd: dpdMatch[1],
+            dpd: dpdVal,
             month: 'N/A',
             sourceAccount: type.value || 'CRIF Account'
           });
         }
       }
 
-      // Validating block: must have at least some key indicators to be a valid tradeline
-      if (type.value || balance.value || disbursedDate.value || dpdHistory.length > 0) {
+      // Validation: Block must contain enough markers to be a real tradeline
+      const markers = [type.value, balance.value, disbursedDate.value, dpdHistory.length > 0].filter(Boolean).length;
+      
+      if (markers >= 2) {
         accounts.push({
           institutionName: { value: 'Financial Institution', confidence: 40 },
           loanType: { value: type.value || 'Account', confidence: type.confidence || 50 },
@@ -78,7 +82,7 @@ export class CrifParser {
           currentBalance: { value: this.parseAmount(balance.value), confidence: balance.confidence },
           sanctionAmount: { value: this.parseAmount(disbAmt.value), confidence: disbAmt.confidence },
           overdueAmount: { value: this.parseAmount(overdue.value), confidence: overdue.confidence },
-          emi: { value: 0, confidence: 0 },
+          emi: { value: this.parseAmount(emi.value), confidence: emi.confidence },
           interestRate: { value: interest.value ? parseFloat(interest.value) : null, confidence: interest.confidence },
           tenure: { value: null, confidence: 0 },
           paymentFrequency: { value: null, confidence: 0 },
@@ -115,7 +119,6 @@ export class CrifParser {
   public static async parse(text: string, source: ExtractedReport['source']): Promise<ExtractedReport> {
     const normalizedText = this.normalizeText(text);
     
-    // Use Date of Issue as reference date
     const reportDateRes = this.extractValue(normalizedText, CRIF_PATTERNS.ISSUE_DATE);
     const reportDateStr = reportDateRes.value || new Date().toLocaleDateString('en-IN').replace(/\//g, '-');
 
@@ -188,7 +191,7 @@ export class CrifParser {
       closedAccounts: { value: analysis.closedLoanCount, confidence: 100 },
       writtenOffAccounts: { value: 0, confidence: 100 },
       settledAccounts: { value: 0, confidence: 100 },
-      totalOverdue: { value: this.parseAmount(this.extractValue(normalizedText, CRIF_PATTERNS.SUMMARY.OVERDUE_ACCOUNTS).value), confidence: 90 },
+      totalOverdue: { value: this.parseAmount(this.extractValue(normalizedText, CRIF_PATTERNS.SUMMARY.TOTAL_OVERDUE_AMT).value), confidence: 90 },
       zeroBalanceAccounts: { value: 0, confidence: 0 },
       highCreditAmount: { value: this.parseAmount(this.extractValue(normalizedText, CRIF_PATTERNS.SUMMARY.TOTAL_SANCTIONED).value), confidence: 90 },
       currentOutstanding: { value: this.parseAmount(this.extractValue(normalizedText, CRIF_PATTERNS.SUMMARY.TOTAL_BALANCE).value), confidence: 90 },
