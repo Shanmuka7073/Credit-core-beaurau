@@ -203,37 +203,60 @@ export class CrifParser {
         imputedIncome
     );
 
-    // Profile Completeness Calculation
-    let totalFields = 0;
+    // Profile Completeness: (Fields Found / 9 Total Expected Fields)
+    let totalFields = 9; // Name, DOB, Gender, PAN, Mobile, Email, Address, ReportDate, Score
     let extractedFields = 0;
-    Object.values(applicant).forEach(v => {
-      totalFields++;
-      if (v.value !== null && v.value !== '' && v.value !== 0) extractedFields++;
-    });
-    totalFields += 2; // Score + Date
-    if (scoreVal.value) extractedFields++;
+    if (applicant.name.value) extractedFields++;
+    if (applicant.dob.value) extractedFields++;
+    if (applicant.gender.value) extractedFields++;
+    if (applicant.pan.value) extractedFields++;
+    if (applicant.mobile.value) extractedFields++;
+    if (applicant.email.value) extractedFields++;
+    if (applicant.address.value) extractedFields++;
     if (reportDateRes.value) extractedFields++;
+    if (scoreVal.value) extractedFields++;
+    
     analysis.profileCompleteness = Math.round((extractedFields / totalFields) * 100);
 
-    // System Confidence Methodology
+    // System Confidence: Weighted average of sectional reliability
+    const confAudit: string[] = ["=== SYSTEM CONFIDENCE CALCULATION ==="];
     let sysConf = 0;
-    if (scoreVal.value) sysConf += 20;
-    if (accounts.length > 0) sysConf += 20;
-    if (accounts.some(a => a.dpdHistory.length > 0)) sysConf += 20;
-    if (enquiries.length > 0) sysConf += 10;
-    if (imputedIncome) sysConf += 20;
     
-    // Validation check: Summary vs Accounts count
-    const summaryCount = parseInt(this.extractValue(normalizedText, CRIF_PATTERNS.SUMMARY.TOTAL_ACCOUNTS).value) || accounts.length;
-    if (Math.abs(accounts.length - summaryCount) < 5) sysConf += 10;
+    const idConf = analysis.profileCompleteness;
+    sysConf += idConf * 0.20;
+    confAudit.push(`1. Identity (20% wt): ${idConf}% completeness contributes ${(idConf * 0.20).toFixed(1)}%`);
 
-    analysis.systemConfidence = Math.min(100, sysConf);
+    const summaryCount = parseInt(this.extractValue(normalizedText, CRIF_PATTERNS.SUMMARY.TOTAL_ACCOUNTS).value) || accounts.length;
+    const accConf = Math.abs(accounts.length - summaryCount) < 5 ? 100 : 50;
+    sysConf += accConf * 0.20;
+    confAudit.push(`2. Accounts (20% wt): Parsed ${accounts.length} vs Summary ${summaryCount}. Reliability: ${accConf}% contributes ${(accConf * 0.20).toFixed(1)}%`);
+
+    const dpdConf = accounts.some(a => a.dpdHistory.length > 0) ? 100 : 0;
+    sysConf += dpdConf * 0.20;
+    confAudit.push(`3. DPD (20% wt): Payment History presence: ${dpdConf === 100 ? 'YES' : 'NO'}. Reliability: ${dpdConf}% contributes ${(dpdConf * 0.20).toFixed(1)}%`);
+
+    const enqConf = enquiries.length > 0 ? 100 : 50;
+    sysConf += enqConf * 0.15;
+    confAudit.push(`4. Enquiry (15% wt): Block extraction success: ${enquiries.length > 0 ? 'YES' : 'PARTIAL'}. Reliability: ${enqConf}% contributes ${(enqConf * 0.15).toFixed(1)}%`);
+
+    const summConf = (scoreVal.value ? 50 : 0) + (reportDateRes.value ? 50 : 0);
+    sysConf += summConf * 0.15;
+    confAudit.push(`5. Summary (15% wt): Date/Score anchors found: ${summConf}%. Reliability: ${summConf}% contributes ${(summConf * 0.15).toFixed(1)}%`);
+
+    const incConf = imputedIncome ? 100 : 50;
+    sysConf += incConf * 0.10;
+    confAudit.push(`6. Income (10% wt): Imputation found: ${imputedIncome ? 'YES' : 'NO'}. Reliability: ${incConf}% contributes ${(incConf * 0.10).toFixed(1)}%`);
+
+    analysis.systemConfidence = Math.round(sysConf);
+    confAudit.push(`Total System Confidence: ${analysis.systemConfidence}%`);
 
     const fullAudit = [
       "=== CRIF UNDERWRITING AUDIT ===",
       ...imputationAudit,
       `Calculated FOIR: ${analysis.foir.toFixed(1)}%`,
       `Estimation Method: ${analysis.estimatedIncome.methodsUsed.join(', ')}`,
+      "",
+      ...confAudit,
       "",
       "=== CRIF ACCOUNT AUDIT ===",
       ...accountAudit,
