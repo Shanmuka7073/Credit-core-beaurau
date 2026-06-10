@@ -31,7 +31,7 @@ export class CrifParser {
     audit.push(`Bureau Summary Expected Accounts: ${expectedCount}`);
 
     const blocks = text.split(CRIF_PATTERNS.ACCOUNTS.BLOCK_SPLITTER);
-    audit.push(`Total potential blocks found: ${blocks.length - 1}`);
+    audit.push(`Total potential blocks found by splitter: ${blocks.length - 1}`);
 
     const summaryIndicators = [
       'Number of Accounts',
@@ -87,7 +87,7 @@ export class CrifParser {
         balance.value, 
         disbursedDate.value, 
         dpdHistory.length > 0, 
-        emi.value > 0
+        this.parseAmount(emi.value) > 0
       ].filter(Boolean).length;
       
       if (markers >= 2) {
@@ -118,38 +118,49 @@ export class CrifParser {
     if (expectedCount > 0 && accounts.length < (expectedCount * 0.8)) {
       audit.push(`WARNING: CRIF account extraction incomplete. Extracted ${accounts.length}/${expectedCount}`);
     } else {
-      audit.push(`CRIF Extraction Success: Found ${accounts.length} valid tradelines.`);
+      audit.push(`CRIF Account Extraction Success: Found ${accounts.length} valid tradelines.`);
     }
     
     return { accounts, audit };
   }
 
-  private static extractEnquiries(text: string): Enquiry[] {
+  private static extractEnquiries(text: string): { enquiries: Enquiry[], audit: string[] } {
     const enquiries: Enquiry[] = [];
+    const audit: string[] = [];
     
-    // 1. Isolate the Enquiry Section specifically to avoid Variation sections
-    const sectionRegex = /(?:ENQUIRY|INQUIRY)\s+DETAILS([\s\S]*?)(?:END\s+OF\s+REPORT|GLOSSARY|APPENDIX|Disclaimer|$)/i;
+    // 1. Locate the dedicated CRIF enquiry section with expanded headers
+    const sectionRegex = /(?:ENQUIRY|INQUIRY|CREDIT|MEMBER)\s+(?:DETAILS|HISTORY|ENQUIRIES|INQUIRIES)([\s\S]*?)(?:END\s+OF\s+REPORT|GLOSSARY|APPENDIX|Disclaimer|$)/i;
     const sectionMatch = text.match(sectionRegex);
-    if (!sectionMatch) return [];
+    
+    if (!sectionMatch) {
+      audit.push("Enquiry section located = NO");
+      audit.push("CRIF Enquiry Section Header Not Found (Checked: Details, History, Enquiries).");
+      return { enquiries: [], audit };
+    }
 
+    audit.push("Enquiry section located = YES");
     const enquiryText = sectionMatch[1];
     
-    // 2. Filter out internal variation headers if they somehow slipped into the slice
+    // Filter out identity variations just in case they are adjacent
     const variationsHeaderRegex = /(?:NAME|ADDRESS|ID|PHONE|DOB|EMAIL|EMPLOYMENT)\s+VARIATION/i;
     const cleanEnquiryText = enquiryText.split(variationsHeaderRegex)[0];
 
+    // More robust row regex including slash and dash dates
+    const rowRegex = /(\d{2}[-/]\d{2}[-/]\d{4})\s+([A-Z0-9\s&.,\-]+?)\s+([\d,]+|-)/gi;
+    
     let match;
     let potentialVariationsCount = 0;
-    CRIF_PATTERNS.ENQUIRIES.ROW.lastIndex = 0;
+    let rowsFound = 0;
 
-    while ((match = CRIF_PATTERNS.ENQUIRIES.ROW.exec(cleanEnquiryText)) !== null) {
+    while ((match = rowRegex.exec(cleanEnquiryText)) !== null) {
+      rowsFound++;
       const dateStr = match[1];
       const purpose = match[2].trim();
-      const amount = match[3];
+      const amountStr = match[3];
 
-      // Validation: Purpose must not look like a Variation section header or row
-      const isVariationRow = /VARIATION|REPORTED|NAME|ADDRESS|PHONE|DATE\s+OF|ID\s+DETAILS/i.test(purpose);
-      if (isVariationRow) {
+      // Rejection logic for variations
+      const isVariationRow = /VARIATION|REPORTED|NAME|ADDRESS|PHONE|DATE\s+OF|ID\s+DETAILS|EMAIL|MOBILE/i.test(purpose);
+      if (isVariationRow || purpose.length < 3) {
         potentialVariationsCount++;
         continue;
       }
@@ -158,21 +169,26 @@ export class CrifParser {
         institutionName: { value: 'Financial Institution', confidence: 60 },
         date: { value: dateStr, confidence: 95 },
         purpose: { value: purpose, confidence: 90 },
-        amount: { value: this.parseAmount(amount), confidence: 90 }
+        amount: { value: this.parseAmount(amountStr), confidence: 90 }
       });
     }
 
-    // Failsafe: If more than 50% of matches were likely noise/variations, abort
+    audit.push(`Enquiry rows found = ${rowsFound}`);
+    audit.push(`Rows rejected (Variations/Invalid) = ${potentialVariationsCount}`);
+
+    // Failsafe: Noise check
     if (potentialVariationsCount > enquiries.length && enquiries.length > 0) {
-      console.warn(`CRIF enquiry extraction failed: variation section noise detected (${potentialVariationsCount} variations vs ${enquiries.length} enquiries).`);
-      return [];
+      audit.push("CRIF enquiry extraction failsafe triggered: noise-to-signal ratio too high.");
+      return { enquiries: [], audit };
     }
 
-    return enquiries.sort((a, b) => {
-      const dateA = a.date.value.split('-').reverse().join('-');
-      const dateB = b.date.value.split('-').reverse().join('-');
+    const sortedEnquiries = enquiries.sort((a, b) => {
+      const dateA = a.date.value.split(/[-/]/).reverse().join('-');
+      const dateB = b.date.value.split(/[-/]/).reverse().join('-');
       return dateB.localeCompare(dateA);
     });
+
+    return { enquiries: sortedEnquiries, audit };
   }
 
   public static async parse(text: string, source: ExtractedReport['source']): Promise<ExtractedReport> {
@@ -191,8 +207,8 @@ export class CrifParser {
       address: { value: null, confidence: 0 },
     };
 
-    const { accounts, audit } = this.extractAccounts(normalizedText);
-    const enquiries = this.extractEnquiries(normalizedText);
+    const { accounts, audit: accountAudit } = this.extractAccounts(normalizedText);
+    const { enquiries, audit: enquiryAudit } = this.extractEnquiries(normalizedText);
     
     let scoreVal = this.extractValue(normalizedText, CRIF_PATTERNS.SCORE);
     if (!scoreVal.value) {
@@ -200,6 +216,11 @@ export class CrifParser {
     }
     
     const analysis = calculateAnalysis(accounts, enquiries, reportDateStr, scoreVal.value ? parseInt(scoreVal.value) : null);
+
+    // Sanity check for enquiry extraction
+    if (accounts.length > 0 && analysis.vintage > 0 && enquiries.length === 0) {
+      enquiryAudit.push("Possible enquiry extraction failure: Profile has active tradelines and vintage but 0 enquiries parsed.");
+    }
 
     // Profile Completeness
     let totalFields = 0;
@@ -229,7 +250,7 @@ export class CrifParser {
     const identityScore = analysis.profileCompleteness;
     const accountScore = accounts.length > 0 ? 100 : 0;
     const dpdScore = accounts.some(a => a.dpdHistory.length > 0) ? 95 : 100;
-    const enquiryScore = enquiries.length > 0 ? 100 : 50;
+    const enquiryScore = enquiries.length > 0 ? 100 : (enquiryAudit.some(a => a.includes("located = NO")) ? 0 : 50);
     const summaryScore = (scoreVal.value ? 50 : 0) + (reportDateRes.value ? 50 : 0);
     const incomeScore = analysis.estimatedIncome.confidence === 'High' ? 100 : analysis.estimatedIncome.confidence === 'Medium' ? 75 : 50;
 
@@ -258,13 +279,21 @@ export class CrifParser {
       oldestAccountDate: { value: null, confidence: 0 }
     };
 
+    const fullAudit = [
+      "=== CRIF ACCOUNT AUDIT ===",
+      ...accountAudit,
+      "",
+      "=== CRIF ENQUIRY AUDIT ===",
+      ...enquiryAudit
+    ].join('\n');
+
     return {
       applicant,
       summary,
       accounts,
       enquiries,
       analysis,
-      rawText: audit.join('\n') + '\n\n' + text, 
+      rawText: fullAudit + '\n\n' + text, 
       source,
       bureau: 'CRIF',
       timestamp: new Date().toISOString(),
