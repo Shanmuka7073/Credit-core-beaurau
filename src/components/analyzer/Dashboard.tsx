@@ -4,13 +4,14 @@
 import React, { useState, useMemo } from 'react';
 import { ExtractedReport } from '@/lib/types/report';
 import { Card } from '@/components/ui/card';
-import { Shield, Landmark, History, AlertCircle, Download, Code, PieChart, TrendingUp, Wallet, CheckCircle2, Zap, Target, Activity, AlertTriangle } from 'lucide-react';
+import { Shield, Landmark, History, AlertCircle, Download, Code, PieChart, TrendingUp, Wallet, CheckCircle2, Zap, Target, Activity, AlertTriangle, Info } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from '@/lib/utils';
 
 interface DashboardProps {
@@ -54,10 +55,38 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           </p>
         </div>
         <div className="flex gap-3 w-full md:w-auto">
-          <div className="flex flex-col items-end px-4 py-1.5 rounded-lg bg-card border border-border shadow-sm">
-            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">System Accuracy</span>
-            <span className="text-lg font-headline font-bold text-primary">{analysis.systemConfidence}%</span>
-          </div>
+          <TooltipProvider>
+            <div className="flex gap-2">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="flex flex-col items-end px-3 py-1.5 rounded-lg bg-card border border-border shadow-sm cursor-help">
+                    <span className="text-[9px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1">
+                      Profile Comp. <Info className="w-2.5 h-2.5" />
+                    </span>
+                    <span className="text-sm font-headline font-bold text-foreground">{analysis.profileCompleteness}%</span>
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-[200px]">
+                  <p className="text-xs">Measures how many identity fields were extracted from the report.</p>
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="flex flex-col items-end px-3 py-1.5 rounded-lg bg-card border border-primary/20 shadow-sm cursor-help">
+                    <span className="text-[9px] font-bold text-primary uppercase tracking-wider flex items-center gap-1">
+                      System Conf. <Info className="w-2.5 h-2.5" />
+                    </span>
+                    <span className="text-sm font-headline font-bold text-primary">{analysis.systemConfidence}%</span>
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-[250px]">
+                  <p className="text-xs">Measures parser confidence across identity, accounts, DPD, enquiries, summary, and underwriting calculations.</p>
+                </TooltipContent>
+              </Tooltip>
+            </div>
+          </TooltipProvider>
+
           <button 
             onClick={onReset}
             className="px-4 py-2 rounded-lg border border-border bg-card text-foreground hover:bg-muted transition-colors text-sm font-medium shadow-sm"

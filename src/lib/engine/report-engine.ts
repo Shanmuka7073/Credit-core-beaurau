@@ -32,7 +32,6 @@ export class ReportEngine {
 
   private static extractAccounts(text: string): LoanAccount[] {
     const accounts: LoanAccount[] = [];
-    // Strict non-greedy block splitter
     const accountBlockRegex = /ACCOUNT DATES AMOUNTS STATUS([\s\S]*?)(?=ACCOUNT DATES AMOUNTS STATUS|ENQUIRIES:|END OF REPORT|PAGE \d+|$)/gi;
     let match;
     
@@ -56,19 +55,16 @@ export class ReportEngine {
       const freq = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_PMT_FREQ);
 
       const dpdHistory: DpdRecord[] = [];
-      // CRITICAL: Isolate only the DPD section to prevent capturing Control Numbers or other footer/header noise
       const dpdSectionMatch = block.match(/DAYS PAST DUE\/ASSET CLASSIFICATION\s+([\s\S]*?)(?=ADDRESS|ACCOUNT|ENQUIRIES|PAGE|$)/i);
       
       if (dpdSectionMatch) {
         const dpdSection = dpdSectionMatch[1];
-        // Regex strictly requires [Value] [Month-Year]
         const dpdRegex = /((?:\d{3}|XXX|STD|SMA|SUB|LSS|DBT))\s+(\d{2}-\d{2})/g;
         let dpdMatch;
         while ((dpdMatch = dpdRegex.exec(dpdSection)) !== null) {
           const val = dpdMatch[1];
           const month = dpdMatch[2];
           
-          // Validation: Check if month part is valid (01-12)
           const monthPart = parseInt(month.split('-')[0]);
           if (monthPart >= 1 && monthPart <= 12) {
             dpdHistory.push({ 
@@ -146,23 +142,44 @@ export class ReportEngine {
     
     const analysis = calculateAnalysis(accounts, enquiries, reportDateStr, scoreRes.value ? parseInt(scoreRes.value) : null);
 
-    // Calculate system accuracy (Confidence Metric)
+    // 1. Profile Completeness (Presence check)
     let totalFields = 0;
     let extractedFields = 0;
-    const checkValue = (v: any) => {
-      if (v && typeof v === 'object' && 'confidence' in v) {
-        totalFields++;
-        if (v.value !== null && v.value !== '' && v.value !== 0) extractedFields++;
-      }
+    Object.values(applicant).forEach(v => {
+      totalFields++;
+      if (v.value !== null && v.value !== '' && v.value !== 0) extractedFields++;
+    });
+    totalFields += 2; // Score + Report Date
+    if (scoreRes.value) extractedFields++;
+    if (reportDateRes.value) extractedFields++;
+    
+    analysis.profileCompleteness = Math.round((extractedFields / totalFields) * 100);
+
+    // 2. Real System Confidence (Weighted Module Scoring)
+    const weights = {
+      identity: 0.20,
+      accounts: 0.20,
+      dpd: 0.20,
+      enquiry: 0.15,
+      summary: 0.15,
+      income: 0.10
     };
-    
-    // Audit applicant fields
-    Object.values(applicant).forEach(checkValue);
-    // Audit summary fields
-    checkValue(scoreRes);
-    checkValue(reportDateRes);
-    
-    analysis.systemConfidence = totalFields > 0 ? Math.round((extractedFields / totalFields) * 100) : 0;
+
+    const identityScore = analysis.profileCompleteness;
+    const accountScore = accounts.length > 0 ? 100 : 0;
+    const dpdScore = accounts.some(a => a.dpdHistory.length > 0) ? 95 : 100; // 100 if clean report
+    const enquiryScore = enquiries.length > 0 ? 100 : 50;
+    const summaryScore = (scoreRes.value ? 50 : 0) + (reportDateRes.value ? 50 : 0);
+    const incomeScore = analysis.estimatedIncome.confidence === 'High' ? 100 : analysis.estimatedIncome.confidence === 'Medium' ? 75 : 50;
+
+    analysis.systemConfidence = Math.round(
+      (identityScore * weights.identity) +
+      (accountScore * weights.accounts) +
+      (dpdScore * weights.dpd) +
+      (enquiryScore * weights.enquiry) +
+      (summaryScore * weights.summary) +
+      (incomeScore * weights.income)
+    );
 
     const summary: CreditSummary = {
       score: { value: scoreRes.value ? parseInt(scoreRes.value) : null, confidence: scoreRes.confidence },

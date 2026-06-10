@@ -125,6 +125,7 @@ export interface CreditAnalysis {
   enquiryAnalysis: EnquiryAnalysis;
   estimatedIncome: EstimatedIncome;
   repaymentCapacity: RepaymentCapacity;
+  profileCompleteness: number;
   systemConfidence: number;
 }
 
