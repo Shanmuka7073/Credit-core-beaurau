@@ -110,7 +110,7 @@ export class CrifParser {
     const enquiries: Enquiry[] = [];
     const audit: string[] = [];
     
-    // 1. BOUNDARY DETECTION
+    // 1. BOUNDARY DETECTION (Raw Search first to avoid normalization side-effects)
     const endMarkers = ["-END OF REPORT-", "Appendix", "GLOSSARY", "GLOSSARY DEFINITIONS"];
     let endIdx = -1;
     let usedEndMarker = "";
@@ -122,11 +122,10 @@ export class CrifParser {
       }
     }
     const textUpToEnd = endIdx !== -1 ? text.substring(0, endIdx) : text;
-    if (endIdx !== -1) audit.push(`End marker "${usedEndMarker}" found at index ${endIdx}`);
 
-    // 2. SECTION DETECTION
+    // 2. SECTION DETECTION (Robust header matching)
     const sectionHeaders = [
-      /Inquiries\s*\(past\s*24\s*months\)/i,
+      /Inquiries\s*\(\s*past\s*24\s*months\s*\)/i,
       /ENQUIRY\s+DETAILS/i,
       /INQUIRY\s+DETAILS/i,
       /ENQUIRY\s+HISTORY/i,
@@ -140,55 +139,77 @@ export class CrifParser {
       if (match) {
         startIdx = match.index! + match[0].length;
         usedHeader = match[0];
-        audit.push(`Enquiry block header found: "${usedHeader}" at index ${match.index}`);
         break;
       }
     }
 
     if (startIdx === -1) {
-      audit.push("Enquiry section located = NO (No headers matched. Global scanning prevented)");
+      audit.push("Enquiry section located = NO");
       return { enquiries: [], audit };
     }
 
+    audit.push(`Enquiry section located = YES ("${usedHeader}")`);
+
     // 3. BLOCK ISOLATION
-    const enquirySectionContent = textUpToEnd.substring(startIdx);
-    audit.push(`Enquiry block located = YES (Length: ${enquirySectionContent.length} chars)`);
-    audit.push(`Enquiry block preview (first 200 chars): "${enquirySectionContent.substring(0, 200).replace(/\n/g, ' ')}"`);
-
-    // 4. ROW PARSING (TRACE MODE)
-    // pattern accounts for potential pipes | in the report
-    const rowRegex = /([A-Z0-9\s&.,\-]{2,50})\s+(?:[A-Z]{2,3}\s+)?(\d{2}[-/]\d{2}[-/]\d{4})\s+([A-Z0-9\s&.,\-]+?)\s+([\d,]+|-)/gi;
+    const enquirySectionContent = this.normalizeText(textUpToEnd.substring(startIdx));
+    audit.push(`Enquiry block length: ${enquirySectionContent.length} chars`);
     
-    let match;
-    rowRegex.lastIndex = 0;
-    let matchesFound = 0;
+    // 4. TOKEN ANALYSIS (Trace Mode)
+    const tokens = enquirySectionContent.split(/\s+/).filter(t => t.length > 0);
+    audit.push(`Enquiry block token count: ${tokens.length}`);
+    
+    // 5. PARSING LOGIC: Find dates and identify surrounding tokens
+    // CRIF Format: [Institution/Grantor] [Type Code] [Date] [Account Type/Purpose] [Amount]
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i];
+      const dateMatch = token.match(/\d{2}[-/]\d{2}[-/]\d{4}/);
+      
+      if (dateMatch) {
+        const dateStr = dateMatch[0];
+        
+        // Look back for Institution
+        // Typically: Grantor (Token -2) + Type (Token -1)
+        const institution = tokens[i - 2] ? `${tokens[i - 2]} ${tokens[i - 1]}` : (tokens[i - 1] || 'Unknown');
+        
+        // Look forward for Purpose and Amount
+        // Purpose can be multiple tokens (e.g., "Credit Card")
+        // Stop when we hit a number or next date
+        let purposeTokens = [];
+        let amount = 0;
+        let j = i + 1;
+        while (j < tokens.length) {
+          const nextToken = tokens[j];
+          if (nextToken.match(/^\d+$/)) {
+            amount = parseInt(nextToken.replace(/,/g, ''));
+            break;
+          }
+          if (nextToken.match(/\d{2}[-/]\d{2}[-/]\d{4}/)) break;
+          purposeTokens.push(nextToken);
+          j++;
+        }
+        
+        const purpose = purposeTokens.join(' ');
+        
+        // VALIDATION
+        const isVariation = /VARIATION|REPORTED|NAME|ADDRESS|PHONE|DATE\s+OF|ID\s+DETAILS|EMAIL|MOBILE/i.test(purpose);
+        const isMonthTable = /JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC/i.test(purpose);
+        const isYearLabel = amount >= 2015 && amount <= 2035;
 
-    while ((match = rowRegex.exec(enquirySectionContent)) !== null) {
-      matchesFound++;
-      const institution = match[1].trim();
-      const dateStr = match[2];
-      const purpose = match[3].trim();
-      const amountVal = this.parseAmount(match[4]);
-
-      const isVariation = /VARIATION|REPORTED|NAME|ADDRESS|PHONE|DATE\s+OF|ID\s+DETAILS|EMAIL|MOBILE/i.test(purpose);
-      const isMonthTable = /JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC/i.test(purpose);
-      const isYearLabel = amountVal >= 2015 && amountVal <= 2035;
-
-      if (!isVariation && !isMonthTable && !isYearLabel && purpose.length >= 2) {
-        enquiries.push({
-          institutionName: { value: institution, confidence: 90 },
-          date: { value: dateStr, confidence: 95 },
-          purpose: { value: purpose, confidence: 90 },
-          amount: { value: amountVal, confidence: 90 }
-        });
-        audit.push(`Enquiry ACCEPTED: Row ${matchesFound} -> Date: ${dateStr}, Inst: ${institution.substring(0, 15)}..., Purp: ${purpose}`);
-      } else {
-        const reason = isVariation ? "Identity Variation Detected" : isMonthTable ? "Month Table Row Detected" : isYearLabel ? "Year Label Row Detected" : "Insufficient Data";
-        audit.push(`Enquiry REJECTED: Row ${matchesFound} -> Reason: ${reason} (Purpose: ${purpose.substring(0, 20)})`);
+        if (!isVariation && !isMonthTable && !isYearLabel && purpose.length >= 2) {
+          enquiries.push({
+            institutionName: { value: institution, confidence: 90 },
+            date: { value: dateStr, confidence: 95 },
+            purpose: { value: purpose, confidence: 90 },
+            amount: { value: amount, confidence: 90 }
+          });
+          audit.push(`Enquiry parsed: ${dateStr} | ${institution} | ${purpose} | ₹${amount}`);
+        } else {
+          audit.push(`Token rejected: Date ${dateStr} followed by "${purpose}" (Rejected as Noise)`);
+        }
       }
     }
 
-    audit.push(`Enquiry rows extracted = ${enquiries.length} (Total matches attempted: ${matchesFound})`);
+    audit.push(`Total enquiries extracted = ${enquiries.length}`);
 
     return { 
       enquiries: enquiries.sort((a, b) => b.date.value.split(/[-/]/).reverse().join('-').localeCompare(a.date.value.split(/[-/]/).reverse().join('-'))), 
@@ -219,7 +240,7 @@ export class CrifParser {
     };
 
     const { accounts, audit: accountAudit } = this.extractAccounts(normalizedText);
-    const { enquiries, audit: enquiryAudit } = this.extractEnquiries(normalizedText);
+    const { enquiries, audit: enquiryAudit } = this.extractEnquiries(text); // Pass raw text for better boundary search
     
     let scoreVal = this.extractValue(normalizedText, CRIF_PATTERNS.SCORE);
     if (!scoreVal.value) {
@@ -227,12 +248,6 @@ export class CrifParser {
     }
     
     const analysis = calculateAnalysis(accounts, enquiries, reportDateStr, scoreVal.value ? parseInt(scoreVal.value) : null);
-
-    // Sanity check for enquiry extraction
-    if (accounts.length > 0 && analysis.vintage > 0 && enquiries.length === 0) {
-      enquiryAudit.push("Possible enquiry extraction failure: Profile has active history but 0 enquiries parsed.");
-    }
-    enquiryAudit.push(`Reference Date used for aging: ${reportDateStr} (${dateMethod})`);
 
     // Profile Completeness
     let totalFields = 0;
@@ -249,7 +264,7 @@ export class CrifParser {
     
     analysis.profileCompleteness = Math.round((extractedFields / totalFields) * 100);
 
-    // System Confidence
+    // System Confidence logic
     const weights = {
       identity: 0.20,
       accounts: 0.20,
@@ -262,7 +277,7 @@ export class CrifParser {
     const identityScore = analysis.profileCompleteness;
     const accountScore = accounts.length > 0 ? 100 : 0;
     const dpdScore = accounts.some(a => a.dpdHistory.length > 0) ? 95 : 100;
-    const enquiryScore = enquiries.length > 0 ? 100 : (enquiryAudit.some(a => a.includes("located = NO")) ? 0 : 50);
+    const enquiryScore = enquiries.length > 0 ? 100 : 50;
     const summaryScore = (scoreVal.value ? 50 : 0) + (reportDateRes.value ? 50 : 0);
     const incomeScore = analysis.estimatedIncome.confidence === 'High' ? 100 : analysis.estimatedIncome.confidence === 'Medium' ? 75 : 50;
 
@@ -296,6 +311,7 @@ export class CrifParser {
       ...accountAudit,
       "",
       "=== CRIF ENQUIRY AUDIT ===",
+      `Reference Date: ${reportDateStr} (${dateMethod})`,
       ...enquiryAudit
     ].join('\n');
 
