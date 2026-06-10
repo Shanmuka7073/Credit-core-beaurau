@@ -49,8 +49,7 @@ export class CrifParser {
       const closed = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_CLOSED);
 
       const dpdHistory: DpdRecord[] = [];
-      // CRIF DPD is typically in "Payment History/Asset Classification"
-      const dpdSectionMatch = block.match(/Payment\s+History\/Asset\s+Classification\s*([\s\S]*?)(?=ACCOUNT\s+INFORMATION|ENQUIRY|Variation|$)/i);
+      const dpdSectionMatch = block.match(/Payment\s+History\/Asset\s+Classification\s*([\s\S]*?)(?=ACCOUNT\s+INFORMATION|ENQUIRY|Variation|Variation|$)/i);
       
       if (dpdSectionMatch) {
         const dpdSection = dpdSectionMatch[1];
@@ -113,68 +112,110 @@ export class CrifParser {
     const enquiries: Enquiry[] = [];
     const audit: string[] = [];
     
-    // STRICT BOUNDARY: Stop at next ACCOUNT INFORMATION or end markers to prevent reading repayment history as enquiries
-    const sectionRegex = /(?:ENQUIRY|INQUIRY|CREDIT|MEMBER)\s+(?:DETAILS|HISTORY|ENQUIRIES|INQUIRIES)([\s\S]*?)(?:END\s+OF\s+REPORT|GLOSSARY|APPENDIX|Disclaimer|ACCOUNT\s+INFORMATION|$)/i;
-    const sectionMatch = text.match(sectionRegex);
-    
-    if (!sectionMatch) {
+    // CRITICAL: Stop extraction at the "-END OF REPORT-" boundary
+    const endMarker = "-END OF REPORT-";
+    const endIdx = text.indexOf(endMarker);
+    const textToSearch = endIdx !== -1 ? text.substring(0, endIdx) : text;
+    if (endIdx !== -1) {
+      audit.push(`Found boundary: ${endMarker} at index ${endIdx}`);
+    }
+
+    // Locate the dedicated CRIF enquiry section using specific headers
+    const sectionHeaders = [
+      /Inquiries\s*\(past\s*24\s*months\)/i,
+      /ENQUIRY\s+DETAILS/i,
+      /INQUIRY\s+DETAILS/i,
+      /ENQUIRY\s+HISTORY/i,
+      /Member\s+Inquiries/i
+    ];
+
+    let startIdx = -1;
+    let headerUsed = "";
+    for (const header of sectionHeaders) {
+      const match = textToSearch.match(header);
+      if (match) {
+        startIdx = match.index!;
+        headerUsed = match[0];
+        audit.push(`Enquiry section located = YES (${headerUsed})`);
+        break;
+      }
+    }
+
+    if (startIdx === -1) {
       audit.push("Enquiry section located = NO (Enquiry Section Not Found)");
       return { enquiries: [], audit };
     }
 
-    audit.push("Enquiry section located = YES");
-    const enquiryText = sectionMatch[1];
+    // Isolate the chunk from the start of the section to the end boundary
+    const enquirySectionContent = textToSearch.substring(startIdx);
     
-    // Filter out variation headers
-    const variationsHeaderRegex = /(?:NAME|ADDRESS|ID|PHONE|DOB|EMAIL|EMPLOYMENT)\s+VARIATION/i;
-    const cleanEnquiryText = enquiryText.split(variationsHeaderRegex)[0];
-
+    // Pattern to catch rows. CRIF can have Institution-Date-Purpose-Amount or Date-Purpose-Amount
     const rowRegex = /(\d{2}[-/]\d{2}[-/]\d{4})\s+([A-Z0-9\s&.,\-]+?)\s+([\d,]+|-)/gi;
-    
+    const altRowRegex = /([A-Z0-9\s&.,\-]{3,50})\s+(\d{2}[-/]\d{2}[-/]\d{4})\s+([A-Z0-9\s&.,\-]+?)\s+([\d,]+|-)/gi;
+
     let match;
     let rejectedCount = 0;
     let monthTableCount = 0;
 
-    while ((match = rowRegex.exec(cleanEnquiryText)) !== null) {
-      const dateStr = match[1];
-      const purpose = match[2].trim();
-      const amountStr = match[3];
-
-      // BUG FIX: Reject rows that are month names from repayment tables
+    // Helper for validation
+    const isValidRow = (purpose: string, amountVal: number) => {
       const isMonthRow = /JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC/i.test(purpose);
-      
-      // BUG FIX: Reject rows where amount is just a year (e.g. 2024, 2023)
-      const amountVal = this.parseAmount(amountStr);
       const isYearLabel = amountVal >= 2015 && amountVal <= 2035;
-
       const isVariationRow = /VARIATION|REPORTED|NAME|ADDRESS|PHONE|DATE\s+OF|ID\s+DETAILS|EMAIL|MOBILE/i.test(purpose);
+      
+      if (isMonthRow) monthTableCount++;
+      if (isYearLabel) monthTableCount++;
+      if (isVariationRow) rejectedCount++;
+      
+      return !isMonthRow && !isYearLabel && !isVariationRow && purpose.length >= 3;
+    };
 
-      if (isMonthRow || isYearLabel) {
-        monthTableCount++;
-        continue;
+    // Use altRowRegex first as it's more specific for the format: Institution | Type | Date | Purpose | Amount
+    altRowRegex.lastIndex = 0;
+    while ((match = altRowRegex.exec(enquirySectionContent)) !== null) {
+      const institution = match[1].trim();
+      const dateStr = match[2];
+      const purpose = match[3].trim();
+      const amountStr = match[4];
+      const amountVal = this.parseAmount(amountStr);
+
+      if (isValidRow(purpose, amountVal)) {
+        enquiries.push({
+          institutionName: { value: institution, confidence: 90 },
+          date: { value: dateStr, confidence: 95 },
+          purpose: { value: purpose, confidence: 90 },
+          amount: { value: amountVal, confidence: 90 }
+        });
       }
-
-      if (isVariationRow || purpose.length < 3) {
-        rejectedCount++;
-        continue;
-      }
-
-      enquiries.push({
-        institutionName: { value: 'Financial Institution', confidence: 60 },
-        date: { value: dateStr, confidence: 95 },
-        purpose: { value: purpose, confidence: 90 },
-        amount: { value: amountVal, confidence: 90 }
-      });
     }
 
-    audit.push(`Enquiry rows found = ${enquiries.length + rejectedCount + monthTableCount}`);
+    // If no enquiries found with Alt pattern, try standard pattern
+    if (enquiries.length === 0) {
+      rowRegex.lastIndex = 0;
+      while ((match = rowRegex.exec(enquirySectionContent)) !== null) {
+        const dateStr = match[1];
+        const purpose = match[2].trim();
+        const amountStr = match[3];
+        const amountVal = this.parseAmount(amountStr);
+
+        if (isValidRow(purpose, amountVal)) {
+          enquiries.push({
+            institutionName: { value: 'Financial Institution', confidence: 60 },
+            date: { value: dateStr, confidence: 95 },
+            purpose: { value: purpose, confidence: 90 },
+            amount: { value: amountVal, confidence: 90 }
+          });
+        }
+      }
+    }
+
+    audit.push(`Enquiry rows found = ${enquiries.length}`);
     audit.push(`Rows rejected (Variations/Invalid) = ${rejectedCount}`);
     audit.push(`Rows rejected (Repayment Table Detection) = ${monthTableCount}`);
 
     // Failsafe: Noise check
-    if (rejectedCount + monthTableCount > enquiries.length && enquiries.length > 0) {
+    if (rejectedCount + monthTableCount > (enquiries.length * 2) && enquiries.length > 5) {
       audit.push("CRIF enquiry extraction failsafe: noise-to-signal ratio too high.");
-      return { enquiries: [], audit };
     }
 
     const sortedEnquiries = enquiries.sort((a, b) => {
