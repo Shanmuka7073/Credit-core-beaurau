@@ -10,9 +10,13 @@ export interface LoanAccount {
   accountNumber: ConfidentValue<string>;
   ownershipType: ConfidentValue<string>;
   openDate: ConfidentValue<string | null>;
+  lastPaymentDate: ConfidentValue<string | null>;
   currentBalance: ConfidentValue<number>;
   sanctionAmount: ConfidentValue<number>;
+  overdueAmount: ConfidentValue<number>;
   emi: ConfidentValue<number>;
+  interestRate: ConfidentValue<number | null>;
+  tenure: ConfidentValue<number | null>;
   accountStatus: ConfidentValue<string>;
   dpdStrings?: string[];
 }
@@ -32,14 +36,17 @@ export interface CreditSummary {
   closedAccounts: ConfidentValue<number>;
   writtenOffAccounts: ConfidentValue<number>;
   settledAccounts: ConfidentValue<number>;
+  totalOverdue: ConfidentValue<number>;
 }
 
 export interface ApplicantDetails {
   name: ConfidentValue<string | null>;
   dob: ConfidentValue<string | null>;
+  gender: ConfidentValue<string | null>;
   pan: ConfidentValue<string | null>;
   mobile: ConfidentValue<string | null>;
   address: ConfidentValue<string | null>;
+  email: ConfidentValue<string | null>;
 }
 
 export interface CreditAnalysis {

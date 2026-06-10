@@ -1,41 +1,51 @@
 
 export const PATTERNS = {
   BUREAU_DETECTION: {
-    CIBIL: /(?:CIBIL|TRANSUNION|TRANS UNION|TU CIBIL)/i,
+    CIBIL: /(?:CIBIL|TRANSUNION|TRANS UNION|TU CIBIL|CREDITVISION)/i,
     CRIF: /(?:CRIF|HIGH MARK|HIGHMARK|CHM)/i,
     EXPERIAN: /EXPERIAN/i,
     EQUIFAX: /EQUIFAX/i
   },
   IDENTITY: {
-    NAME: /(?:NAME|CONSUMER NAME|Name of the Consumer)\s*[:\-]?\s*([A-Z\s\.]{2,50})/i,
-    PAN: /\b([A-Z]{5}[0-9]{4}[A-Z])\b/i,
-    DOB: /(?:DATE OF BIRTH|DOB)\s*[:\-]?\s*(\d{2}[-/]\d{2}[-/]\d{4})/i,
-    MOBILE: /(?:MOBILE|CELL|PHONE)\s*[:\-]?\s*(\d{10})/i,
-    ADDRESS: /(?:ADDRESS|ADD)\s*[:\-]?\s*([^;,\n\r]+)/i
+    NAME: /NAME:\s*([A-Z\s\.]{2,50})/i,
+    DOB: /(?:DATE OF BIRTH|DOB):\s*(\d{2}[-/]\d{2}[-/]\d{4})/i,
+    GENDER: /GENDER:\s*(MALE|FEMALE|OTHER)/i,
+    PAN: /(?:INCOME TAX ID NUMBER \(PAN\)|PAN)\s+([A-Z]{5}[0-9]{4}[A-Z])/i,
+    MOBILE: /(?:MOBILE PHONE|MOBILE|CELL|PHONE)(?:\s*\(e\))?\s+(\d{10})/i,
+    EMAIL: /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i,
+    ADDRESS: /ADDRESS(?:\s*\(e\))?\s*:?\s*(.*?)\s+CATEGORY:/is
   },
   SUMMARY: {
-    SCORE: /(?:CIBIL TransUnion Score|Score|Rating|Bureau Score)\s*[:\-]?\s*(\d{3})/i,
-    REPORT_DATE: /(?:Date|As of Date|Report Date)\s*[:\-]?\s*(\d{2}[-/]\d{2}[-/]\d{4})/i,
-    TOTAL_ACCOUNTS: /(?:Total Accounts|Total Number of Accounts|No\. of Accounts)\s*[:\-]?\s*(\d+)/i,
-    ACTIVE_ACCOUNTS: /(?:Active Accounts|Current Accounts|Open Accounts)\s*[:\-]?\s*(\d+)/i
+    SCORE: /(?:CREDITVISION® SCORE|CIBIL TransUnion Score|Score)\s+(\d{3})/i,
+    TOTAL_ACCOUNTS: /TOTAL:\s*(\d+)/i,
+    ZERO_BALANCE: /ZERO-BALANCE:\s*(\d+)/i,
+    HIGH_CREDIT: /HIGH CR\/SANC\. AMT:\s*([\d,]+)/i,
+    CURRENT_BALANCE: /CURRENT:\s*([\d,]+)/i,
+    OVERDUE: /OVERDUE:\s*([\d,]+)/i
   },
   ACCOUNTS: {
-    // Broad anchors to find the start and end of the account section
-    SECTION_START: /(?:ACCOUNT INFORMATION|CREDIT ACCOUNT INFORMATION|DETAILS OF ACCOUNTS|Enforcement Information|Accounts Summary)/i,
-    SECTION_END: /(?:ENQUIRY INFORMATION|ENQUIRIES|LATEST ENQUIRIES|Inquiry Information|Inquiries)/i,
+    SECTION_START: /ACCOUNT\s+DATES\s+AMOUNTS\s+STATUS/i,
+    SECTION_END: /ENQUIRY INFORMATION|ENQUIRIES/i,
+    // Using the user suggested high-precision account block splitter
+    BLOCK_SPLITTER: /ACCOUNT\s+DATES\s+AMOUNTS\s+STATUS(.*?)(?=ACCOUNT\s+DATES\s+AMOUNTS\s+STATUS|PAGE\s+\d+|$)/is,
     
-    // Individual account block anchors
-    BLOCK_DELIMITER: /(?:Member Name|Bank Name|Institution Name|Credit Grantor|Account Type)/i,
+    FIELD_INSTITUTION: /ACCOUNT\s+([A-Z0-9\s&]{3,50})\s+(?:DATES|D\b)/i,
+    FIELD_TYPE: /TYPE:\s*([A-Z\s]+?)(?=\s+[A-Z]+:|$)/i,
+    FIELD_STATUS: /STATUS:\s*([A-Z\s]+?)(?=\s+[A-Z]+:|$)/i,
+    FIELD_OPENED: /OPENED:\s*(\d{2}[-/]\d{2}[-/]\d{4})/i,
+    FIELD_LAST_PAYMENT: /LAST PAYMENT:\s*(\d{2}[-/]\d{2}[-/]\d{4})/i,
+    FIELD_REPORTED: /REPORTED AND CERTIFIED:\s*(\d{2}[-/]\d{2}[-/]\d{4})/i,
+    FIELD_SANCTIONED: /SANCTIONED:\s*([\d,]+)/i,
+    FIELD_BALANCE: /CURRENT BALANCE:\s*([\d,]+)/i,
+    FIELD_OVERDUE: /OVERDUE:\s*([\d,]+)/i,
+    FIELD_EMI: /EMI:\s*([\d,]+)/i,
+    FIELD_INTEREST: /INTEREST RATE:\s*([\d\.]+)/i,
+    FIELD_TENURE: /REPAYMENT TENURE:\s*(\d+)/i,
     
-    // Field extractors with fuzzy spacing and optional symbols
-    FIELD_INSTITUTION: /(?:Bank Name|Institution Name|Credit Grantor|Member Name)\s*[:\-]?\s*([A-Z\s0-9&]+)/i,
-    FIELD_TYPE: /(?:Account Type|Loan Type|Product)\s*[:\-]?\s*([A-Z\s\(\)\d]+)/i,
-    FIELD_STATUS: /(?:Account Status|Status)\s*[:\-]?\s*([A-Z\s\/]+)/i,
-    FIELD_BALANCE: /(?:Current Balance|Balance Amount|Outstanding|Balance)\s*[:\-]?\s*(?:Rs\.?|INR)?\s*([\d,]+)/i,
-    FIELD_SANCTION: /(?:Sanction Amount|Credit Limit|High Credit|Sanctioned Amount)\s*[:\-]?\s*(?:Rs\.?|INR)?\s*([\d,]+)/i,
-    FIELD_EMI: /(?:EMI Amount|Monthly Installment|EMI)\s*[:\-]?\s*(?:Rs\.?|INR)?\s*([\d,]+)/i,
-    FIELD_DATE: /(?:Open Date|Date Opened|Opened Date)\s*[:\-]?\s*(\d{2}[-/]\d{2}[-/]\d{4})/i,
-    
-    DPD_STRING: /\b(000|0[1-9][0-9]|[1-9][0-9][0-9]|XXX|STD|SMA|DBT|LSS)\b/g
+    DPD_VALUES: /(?:XXX|STD|SMA|DBT|LSS|\d{3})\s+\d{2}-\d{2}/g
+  },
+  ENQUIRIES: {
+    COUNT: /All Enquiries\s+(\d+)/i,
+    RECENT_DATE: /All Enquiries.*?(\d{2}[-/]\d{2}[-/]\d{4})/i
   }
 };

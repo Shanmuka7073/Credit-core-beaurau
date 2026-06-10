@@ -14,15 +14,14 @@ export class ReportEngine {
 
   private static parseAmount(val: string | null): number {
     if (!val) return 0;
-    // Strip everything except numbers
     const cleaned = val.replace(/[^0-9]/g, '');
     return parseInt(cleaned) || 0;
   }
 
   private static normalizeText(text: string): string {
     return text
-      .replace(/\s+/g, ' ') // Replace multiple spaces/newlines with single space
-      .replace(/[\u2010-\u2015]/g, '-') // Normalize dashes
+      .replace(/\s+/g, ' ') 
+      .replace(/[\u2010-\u2015]/g, '-')
       .trim();
   }
 
@@ -37,78 +36,76 @@ export class ReportEngine {
   private static extractAccounts(text: string): LoanAccount[] {
     const accounts: LoanAccount[] = [];
     
-    // 1. Find the bounds of the account section
-    const startMatch = text.match(PATTERNS.ACCOUNTS.SECTION_START);
-    if (!startMatch || startMatch.index === undefined) return [];
-
-    const endMatch = text.slice(startMatch.index).match(PATTERNS.ACCOUNTS.SECTION_END);
-    const accountSectionText = endMatch && endMatch.index !== undefined
-      ? text.slice(startMatch.index, startMatch.index + endMatch.index)
-      : text.slice(startMatch.index);
-
-    // 2. Split into blocks based on repeating field labels
-    // We look for "Member Name" or "Account Type" as markers for a new loan entry
-    const rawBlocks = accountSectionText.split(PATTERNS.ACCOUNTS.BLOCK_DELIMITER);
+    // We use a global match to find all segments starting with the header anchor
+    // Based on the user's high-fidelity suggestion for block parsing
+    const accountBlockRegex = new RegExp(PATTERNS.ACCOUNTS.BLOCK_SPLITTER.source, 'gis');
+    let match;
     
-    // Filter out very small fragments that aren't real accounts
-    const blocks = rawBlocks.filter(b => b.length > 50);
-
-    blocks.forEach(block => {
+    while ((match = accountBlockRegex.exec(text)) !== null) {
+      const block = match[0];
+      
       const inst = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_INSTITUTION);
       const type = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_TYPE);
       const balStr = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_BALANCE);
-      const sanctionStr = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_SANCTION);
+      const overdueStr = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_OVERDUE);
       const emiStr = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_EMI);
       const status = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_STATUS);
-      const date = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_DATE);
-      const dpdMatches = block.match(PATTERNS.ACCOUNTS.DPD_STRING);
+      const opened = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_OPENED);
+      const lastPay = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_LAST_PAYMENT);
+      const sanctioned = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_SANCTIONED);
+      const interest = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_INTEREST);
+      const tenure = this.extractValue(block, PATTERNS.ACCOUNTS.FIELD_TENURE);
+      const dpdMatches = block.match(PATTERNS.ACCOUNTS.DPD_VALUES);
 
-      // If we found at least an institution or a type, we consider it an account
       if (inst.value || type.value || balStr.value) {
         accounts.push({
-          institutionName: { value: inst.value || 'Bank Member', confidence: inst.confidence || 30 },
-          loanType: { value: type.value || 'Account', confidence: type.confidence || 30 },
+          institutionName: { value: inst.value || 'Institution', confidence: inst.confidence || 40 },
+          loanType: { value: type.value || 'Account', confidence: type.confidence || 50 },
           accountNumber: { value: 'MASKED', confidence: 100 },
           ownershipType: { value: 'Individual', confidence: 50 },
-          openDate: { value: date.value, confidence: date.confidence },
+          openDate: { value: opened.value, confidence: opened.confidence },
+          lastPaymentDate: { value: lastPay.value, confidence: lastPay.confidence },
           currentBalance: { value: this.parseAmount(balStr.value), confidence: balStr.confidence },
-          sanctionAmount: { value: this.parseAmount(sanctionStr.value), confidence: sanctionStr.confidence },
+          sanctionAmount: { value: this.parseAmount(sanctioned.value), confidence: sanctioned.confidence },
+          overdueAmount: { value: this.parseAmount(overdueStr.value), confidence: overdueStr.confidence },
           emi: { value: this.parseAmount(emiStr.value), confidence: emiStr.confidence },
+          interestRate: { value: interest.value ? parseFloat(interest.value) : null, confidence: interest.confidence },
+          tenure: { value: tenure.value ? parseInt(tenure.value) : null, confidence: tenure.confidence },
           accountStatus: { value: status.value || 'Active', confidence: status.confidence },
           dpdStrings: dpdMatches || []
         });
       }
-    });
+    }
 
     return accounts;
   }
 
   private static extractEnquiries(text: string): Enquiry[] {
     const enquiries: Enquiry[] = [];
+    const countMatch = text.match(PATTERNS.ENQUIRIES.COUNT);
+    const count = countMatch ? parseInt(countMatch[1]) : 0;
+    
+    if (count === 0) return [];
+
+    // Use a simple heuristic for individual enquiry lines within the Enquiry section
     const startMatch = text.match(PATTERNS.ACCOUNTS.SECTION_END);
     if (!startMatch || startMatch.index === undefined) return [];
 
     const enquirySection = text.slice(startMatch.index);
-    
-    // Look for patterns like "15-12-2023 BANK_NAME 5,000" or similar tabular formats
-    const lines = enquirySection.split(/\n| {3,}/); // Split by newline or large gaps
+    const lines = enquirySection.split('\n').filter(l => l.trim().length > 10);
 
-    lines.forEach(line => {
+    for (const line of lines) {
       const dateMatch = line.match(/\b\d{2}[-/]\d{2}[-/]\d{4}\b/);
-      const amountMatch = line.match(/[\d,]{3,}/);
-      
       if (dateMatch) {
         enquiries.push({
-          institutionName: { 
-            value: line.replace(dateMatch[0], '').replace(amountMatch ? amountMatch[0] : '', '').trim().substring(0, 40) || 'Bank', 
-            confidence: 40 
-          },
+          institutionName: { value: line.replace(dateMatch[0], '').trim().substring(0, 30), confidence: 40 },
           date: { value: dateMatch[0], confidence: 95 },
-          amount: { value: amountMatch ? this.parseAmount(amountMatch[0]) : 0, confidence: amountMatch ? 80 : 0 },
-          purpose: { value: 'Credit Inquiry', confidence: 20 }
+          amount: { value: 0, confidence: 0 },
+          purpose: { value: 'Inquiry', confidence: 20 }
         });
       }
-    });
+      if (enquiries.length >= count) break;
+    }
 
     return enquiries;
   }
@@ -120,8 +117,10 @@ export class ReportEngine {
     const applicant: ApplicantDetails = {
       name: this.extractValue(normalizedText, PATTERNS.IDENTITY.NAME),
       dob: this.extractValue(normalizedText, PATTERNS.IDENTITY.DOB),
+      gender: this.extractValue(normalizedText, PATTERNS.IDENTITY.GENDER),
       pan: this.extractValue(normalizedText, PATTERNS.IDENTITY.PAN),
       mobile: this.extractValue(normalizedText, PATTERNS.IDENTITY.MOBILE),
+      email: this.extractValue(normalizedText, PATTERNS.IDENTITY.EMAIL),
       address: this.extractValue(normalizedText, PATTERNS.IDENTITY.ADDRESS),
     };
 
@@ -129,6 +128,7 @@ export class ReportEngine {
     const enquiries = this.extractEnquiries(normalizedText);
 
     const scoreRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.SCORE);
+    const totalOverdueRes = this.extractValue(normalizedText, PATTERNS.SUMMARY.OVERDUE);
     
     const active = accounts.filter(a => a.accountStatus.value.toLowerCase().includes('active') || a.accountStatus.value.toLowerCase().includes('open')).length;
     const closed = accounts.filter(a => a.accountStatus.value.toLowerCase().includes('closed')).length;
@@ -137,12 +137,13 @@ export class ReportEngine {
 
     const summary: CreditSummary = {
       score: { value: parseInt(scoreRes.value) || null, confidence: scoreRes.confidence },
-      reportDate: { value: this.extractValue(normalizedText, PATTERNS.SUMMARY.REPORT_DATE).value, confidence: 95 },
+      reportDate: { value: new Date().toLocaleDateString('en-IN'), confidence: 100 },
       totalAccounts: { value: accounts.length, confidence: 100 },
       activeAccounts: { value: active, confidence: 100 },
       closedAccounts: { value: closed, confidence: 100 },
       writtenOffAccounts: { value: writtenOff, confidence: 100 },
       settledAccounts: { value: settled, confidence: 100 },
+      totalOverdue: { value: this.parseAmount(totalOverdueRes.value), confidence: totalOverdueRes.confidence }
     };
 
     const analysis = calculateAnalysis(accounts, enquiries);
