@@ -1,5 +1,5 @@
 
-import { LoanAccount, CreditAnalysis, Enquiry, EstimatedIncome } from '../types/report';
+import { LoanAccount, CreditAnalysis, Enquiry, EstimatedIncome, RepaymentCapacity } from '../types/report';
 
 function parseDate(dateStr: string): Date {
   const [day, month, year] = dateStr.split('-').map(Number);
@@ -10,19 +10,81 @@ function getDiffDays(d1: Date, d2: Date) {
   return (d1.getTime() - d2.getTime()) / (1000 * 60 * 60 * 24);
 }
 
+/**
+ * Fallback to estimate EMI if the bureau doesn't provide it.
+ * EMI = [P x R x (1+R)^N] / [(1+R)^N-1]
+ */
+function estimateEMI(p: number, annualRate: number | null, n: number | null): number {
+  if (p <= 0 || !annualRate || !n || n <= 0) return 0;
+  const r = (annualRate / 12) / 100;
+  const emi = (p * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
+  return Math.round(emi);
+}
+
+function calculateRepaymentCapacity(accounts: LoanAccount[], reportDate: Date): RepaymentCapacity {
+  let currentEMI = 0;
+  let historicalEMI = 0;
+  let weightedEMICapacity = 0;
+
+  accounts.forEach(acc => {
+    let emi = acc.emi.value;
+    
+    // Fallback: Estimate EMI if missing but sanctioned/rate/tenure exist
+    if (emi <= 0) {
+      emi = estimateEMI(acc.sanctionAmount.value, acc.interestRate.value, acc.tenure.value);
+    }
+
+    if (emi <= 0) return;
+
+    const closedDateStr = acc.closedDate.value;
+    const isClosed = !!closedDateStr;
+
+    if (!isClosed) {
+      currentEMI += emi;
+      weightedEMICapacity += emi;
+    } else {
+      const closedDate = parseDate(closedDateStr);
+      const diffDays = getDiffDays(reportDate, closedDate);
+      const monthsAgo = diffDays / 30;
+
+      // Only consider loans closed within last 24 months
+      if (monthsAgo >= 0 && monthsAgo <= 24) {
+        historicalEMI += emi;
+        
+        let weight = 0;
+        if (monthsAgo <= 6) weight = 1.0;
+        else if (monthsAgo <= 12) weight = 0.75;
+        else if (monthsAgo <= 24) weight = 0.50;
+
+        weightedEMICapacity += emi * weight;
+      }
+    }
+  });
+
+  return {
+    currentEMI,
+    historicalEMI,
+    weightedEMICapacity: Math.round(weightedEMICapacity),
+    estimatedIncome40: Math.round(weightedEMICapacity / 0.4),
+    estimatedIncome50: Math.round(weightedEMICapacity / 0.5),
+    estimatedIncome60: Math.round(weightedEMICapacity / 0.6),
+    estimatedIncome70: Math.round(weightedEMICapacity / 0.7)
+  };
+}
+
 function calculateEstimatedIncome(
-  totalEmi: number,
+  repaymentCapacity: RepaymentCapacity,
   accounts: LoanAccount[],
   score: number | null,
   vintageMonths: number
 ): EstimatedIncome {
   const estimates: { min: number; max: number; method: string }[] = [];
 
-  // 1. EMI Based Method (FOIR 50-60%)
-  if (totalEmi > 0) {
+  // 1. Weighted EMI Based Method (FOIR 50-60%)
+  if (repaymentCapacity.weightedEMICapacity > 0) {
     estimates.push({
-      min: totalEmi / 0.6,
-      max: totalEmi / 0.5,
+      min: repaymentCapacity.estimatedIncome60,
+      max: repaymentCapacity.estimatedIncome50,
       method: 'EMI Analysis'
     });
   }
@@ -230,13 +292,13 @@ export function calculateAnalysis(
 
   const l12Enq = enquiryBuckets.last12Months;
   const enquiryRisk = l12Enq > 25 ? 'High' : l12Enq > 15 ? 'Medium' : 'Low';
-  const dpdRisk = dpdLast12Months >= 90 ? 'High' : dpdLast12Months >= 31 ? 'Medium' : 'Low';
-
-  const estimatedIncome = calculateEstimatedIncome(totalEmi, accounts, score, vintageMonthsTotal);
+  
+  const repaymentCapacity = calculateRepaymentCapacity(accounts, referenceDate);
+  const estimatedIncome = calculateEstimatedIncome(repaymentCapacity, accounts, score, vintageMonthsTotal);
 
   return {
     foir: estimatedIncome.max > 0 ? (totalEmi / estimatedIncome.max) * 100 : 0,
-    dpdRisk,
+    dpdRisk: dpdLast12Months >= 90 ? 'High' : dpdLast12Months >= 31 ? 'Medium' : 'Low',
     enquiryRisk,
     settlementRisk,
     vintage: vintageMonthsTotal,
@@ -255,6 +317,7 @@ export function calculateAnalysis(
     unsecuredExposure,
     securedExposure,
     enquiryAnalysis: enquiryBuckets,
-    estimatedIncome
+    estimatedIncome,
+    repaymentCapacity
   };
 }

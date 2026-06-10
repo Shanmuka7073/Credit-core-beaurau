@@ -81,6 +81,16 @@ export interface EnquiryAnalysis {
   recentDate: string | null;
 }
 
+export interface RepaymentCapacity {
+  currentEMI: number;
+  historicalEMI: number;
+  weightedEMICapacity: number;
+  estimatedIncome40: number;
+  estimatedIncome50: number;
+  estimatedIncome60: number;
+  estimatedIncome70: number;
+}
+
 export interface EstimatedIncome {
   min: number;
   max: number;
@@ -110,6 +120,7 @@ export interface CreditAnalysis {
   securedExposure: number;
   enquiryAnalysis: EnquiryAnalysis;
   estimatedIncome: EstimatedIncome;
+  repaymentCapacity: RepaymentCapacity;
 }
 
 export interface ExtractedReport {

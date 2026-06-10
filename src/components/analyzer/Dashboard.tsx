@@ -4,7 +4,7 @@
 import React, { useState, useMemo } from 'react';
 import { ExtractedReport } from '@/lib/types/report';
 import { Card } from '@/components/ui/card';
-import { Shield, Landmark, History, AlertCircle, Download, Code, PieChart, TrendingUp, Wallet, CheckCircle2 } from 'lucide-react';
+import { Shield, Landmark, History, AlertCircle, Download, Code, PieChart, TrendingUp, Wallet, CheckCircle2, Zap } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -22,6 +22,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
   const [manualIncome, setManualIncome] = useState<number>(0);
 
   const estimatedIncome = report.analysis.estimatedIncome;
+  const cap = report.analysis.repaymentCapacity;
 
   const foirValue = useMemo(() => {
     const income = manualIncome || estimatedIncome.max;
@@ -189,37 +190,44 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           <div className="flex items-center justify-between mb-6">
             <h3 className="font-headline font-bold flex items-center gap-2 text-foreground">
               <History className="w-4 h-4 text-primary" />
-              Income Estimation Basis
+              Historical Repayment Capacity
             </h3>
-            <Badge variant="secondary" className="text-[10px]">Estimated From Bureau</Badge>
+            <Badge variant="secondary" className="text-[10px]">Weighted Engine</Badge>
           </div>
           
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
             <div className="space-y-4">
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Income is estimated using multiple bureau indicators including active EMIs, sanction limits, and credit behavior. This is not a confirmed salary but a capacity indicator.
+                Repayment capacity is calculated by weighting recently closed loans alongside active ones. This reflects the borrower's demonstrated ability to service debt in the last 24 months.
               </p>
-              <div className="space-y-2">
-                <p className="text-[10px] uppercase font-bold text-muted-foreground tracking-widest">Methods Applied</p>
-                <div className="flex flex-wrap gap-2">
-                  {estimatedIncome.methodsUsed.map((m, i) => (
-                    <Badge key={i} variant="outline" className="flex items-center gap-1 py-1">
-                      <CheckCircle2 className="w-3 h-3 text-green-500" /> {m}
-                    </Badge>
-                  ))}
+              
+              <div className="space-y-2 pt-2">
+                <div className="flex justify-between text-[11px] font-bold">
+                  <span className="text-muted-foreground uppercase">Current EMI Capacity</span>
+                  <span className="text-foreground">₹{cap.currentEMI.toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between text-[11px] font-bold">
+                  <span className="text-muted-foreground uppercase">Historical (24M)</span>
+                  <span className="text-foreground">₹{cap.historicalEMI.toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between text-[13px] font-bold border-t border-dashed pt-2 mt-2">
+                  <span className="text-primary uppercase flex items-center gap-1.5"><Zap className="w-3.5 h-3.5" /> Weighted Capacity</span>
+                  <span className="text-primary">₹{cap.weightedEMICapacity.toLocaleString()}</span>
                 </div>
               </div>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-2.5">
+              <p className="text-[10px] uppercase font-bold text-muted-foreground tracking-widest mb-1">Income Estimates (by FOIR %)</p>
               {[
-                { label: "EMI Method (50-60%)", val: `₹${(report.analysis.totalEmi / 0.6).toLocaleString()} - ₹${(report.analysis.totalEmi / 0.5).toLocaleString()}` },
-                { label: "Score Confidence", val: report.summary.score.value ? (report.summary.score.value > 750 ? "High" : "Standard") : "N/A" },
-                { label: "Vintage Stability", val: `${Math.floor(report.analysis.vintage / 12)} Years` },
+                { label: "Est. @ 40% FOIR", val: cap.estimatedIncome40 },
+                { label: "Est. @ 50% FOIR", val: cap.estimatedIncome50 },
+                { label: "Est. @ 60% FOIR", val: cap.estimatedIncome60 },
+                { label: "Est. @ 70% FOIR", val: cap.estimatedIncome70 },
               ].map((item, i) => (
-                <div key={i} className="flex justify-between items-center p-3 rounded-lg bg-muted/20 border border-border/50">
+                <div key={i} className="flex justify-between items-center p-2.5 rounded-lg bg-muted/20 border border-border/50">
                   <span className="text-[10px] uppercase font-bold text-muted-foreground">{item.label}</span>
-                  <span className="text-sm font-bold">{item.val}</span>
+                  <span className="text-sm font-bold">₹{item.val.toLocaleString()}</span>
                 </div>
               ))}
             </div>
