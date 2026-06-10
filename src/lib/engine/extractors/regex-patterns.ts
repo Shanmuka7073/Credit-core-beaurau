@@ -72,22 +72,21 @@ export const CRIF_PATTERNS = {
     NUM_GRANTORS_DELINQ: /NUM-GRANTORS-DELINQ\s+(\d+)/i
   },
   ACCOUNTS: {
-    SECTION_BOUNDARY: /(?:ACCOUNT\s+DETAILS|LOAN\s+DETAILS|ACCOUNT\s+SUMMARY)([\s\S]*?)(?=ENQUIRY\s+DETAILS|INQUIRY\s+DETAILS|ENQUIRIES|INQUIRIES|END\s+OF\s+REPORT|$)/i,
-    BLOCK_SPLITTER: /(?:INSTITUTION|LENDER|ACCOUNT)\s*[:-]?\s*([A-Z0-9\s&]{3,50})[\s\S]*?(?=(?:INSTITUTION|LENDER|ACCOUNT)\s*[:-]|ENQUIRY\s+DETAILS|INQUIRY\s+DETAILS|END\s+OF\s+REPORT|$)/gi,
-    FIELD_INSTITUTION: /(?:ACCOUNT|INSTITUTION|LENDER)\s*[:-]?\s*([A-Z0-9\s&]{3,50})/i,
-    FIELD_TYPE: /(?:ACCOUNT|LOAN)\s+TYPE\s*[:-]?\s*([A-Z ]+)/i,
-    FIELD_STATUS: /(?:ACCOUNT\s+STATUS|STATUS)\s*[:-]?\s*([A-Z\s]+?)(?=\s+[A-Z]+:|$)/i,
-    FIELD_OPENED: /DATE\s+OPENED\s*[:-]?\s*(\d{2}[-/]\d{2}[-/]\d{4})/i,
-    FIELD_CLOSED: /(?:DATE\s+CLOSED|CLOSE\s+DATE)\s*[:-]?\s*(\d{2}[-/]\d{2}[-/]\d{4})/i,
-    FIELD_DISBURSED: /(?:SANCTIONED|DISBURSED|HIGH\s+CREDIT)\s+AMOUNT[:\s₹]*([\d,]+)/i,
-    FIELD_BALANCE: /CURRENT\s+BALANCE[:\s₹]*([\d,]+)/i,
-    FIELD_OVERDUE: /OVERDUE\s+AMOUNT[:\s₹]*([\d,]+)/i,
-    FIELD_EMI: /EMI\s*[:-]?\s*([\d,]+)/i,
-    DPD_SECTION: /(?:PAYMENT\s+HISTORY|PAYMENT\s+TRACK|ACCOUNT\s+HISTORY|DELINQUENCY\s+HISTORY)\s*[:-]?\s*([\s\S]*?)(?=ADDRESS|ACCOUNT|ENQUIRIES|INQUIRIES|PAGE|$)/i,
+    BLOCK_SPLITTER: /ACCOUNT\s+INFORMATION/gi,
+    FIELD_TYPE: /Account\s+Type:\s*([A-Z\s]+)/i,
+    FIELD_OWNERSHIP: /Ownership:\s*([A-Z]+)/i,
+    FIELD_DISBURSED_DATE: /Disbursed\s+Date:\s*(\d{2}-\d{2}-\d{4})/i,
+    FIELD_BALANCE: /Current\s+Balance:\s*([\d,]+)/i,
+    FIELD_DISB_AMT: /Disb\s+Amt\/High\s+Credit:\s*([\d,]+)/i,
+    FIELD_OVERDUE: /Overdue\s+Amt:\s*([\d,]+)/i,
+    FIELD_INTEREST: /Interest\s+Rate:\s*([\d.]+)/i,
+    FIELD_STATUS: /Account\s+Status:\s*([A-Z\s]+?)(?=\s+[A-Z]+:|$)/i,
+    FIELD_CLOSED: /(?:Date\s+Closed|Close\s+Date)\s*[:-]?\s*(\d{2}[-/]\d{2}[-/]\d{4})/i,
+    DPD_SECTION: /Payment\s+History\/Asset\s+Classification\s*([\s\S]*?)(?=ACCOUNT\s+INFORMATION|ENQUIRY\s+DETAILS|END\s+OF\s+REPORT|$)/i,
     DPD_CAPTURE: /\b(000|030|060|090|120|150|180|210|240|270|300|330|360|STD|SMA|SUB|DBT|LSS|XXX)\b/g
   },
   ENQUIRIES: {
-    ROW: /(\d{2}-\d{2}-\d{4})\s+(PERSONAL\s+LOAN|AUTO\s+LOAN|GOLD\s+LOAN|CONSUMER\s+LOAN|CREDIT\s+CARD|[A-Z\s]+?)\s+([\d,]+|-)/gi
+    ROW: /(\d{2}-\d{2}-\d{4})\s+([A-Z\s]+?)\s+([\d,]+)/gi
   },
   KEYWORDS: {
     SETTLED: /SETTLED|POST\s+WRITTEN\s+OFF|WRITTEN\s+OFF|SUIT\s+FILED/i,

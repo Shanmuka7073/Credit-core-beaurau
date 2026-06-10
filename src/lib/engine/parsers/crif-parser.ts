@@ -26,116 +26,73 @@ export class CrifParser {
     const accounts: LoanAccount[] = [];
     const audit: string[] = [];
     
-    // First isolate the Account Details section
-    const sectionMatch = text.match(CRIF_PATTERNS.ACCOUNTS.SECTION_BOUNDARY);
-    if (!sectionMatch) {
-      audit.push("CRITICAL: Account Details section boundary not found.");
-      return { accounts: [], audit };
-    }
+    // Step 1: Detect expected count from summary
+    const summaryCountMatch = text.match(CRIF_PATTERNS.SUMMARY.TOTAL_ACCOUNTS);
+    const expectedCount = summaryCountMatch ? parseInt(summaryCountMatch[1]) : 0;
+    audit.push(`Bureau Summary Expected Accounts: ${expectedCount}`);
 
-    const sectionContent = sectionMatch[1];
-    audit.push(`Account section found. Content length: ${sectionContent.length}`);
+    // Step 2: Split by "ACCOUNT INFORMATION"
+    const blocks = text.split(CRIF_PATTERNS.ACCOUNTS.BLOCK_SPLITTER);
+    // The first split is everything before the first ACCOUNT INFORMATION
+    audit.push(`Total potential blocks found: ${blocks.length - 1}`);
 
-    // Reset regex state
-    CRIF_PATTERNS.ACCOUNTS.BLOCK_SPLITTER.lastIndex = 0;
-    let match;
-    let blockCount = 0;
-    let summaryBlocksCount = 0;
-    let validAccountsCount = 0;
-
-    while ((match = CRIF_PATTERNS.ACCOUNTS.BLOCK_SPLITTER.exec(sectionContent)) !== null) {
-      const block = match[0];
-      blockCount++;
+    for (let i = 1; i < blocks.length; i++) {
+      const block = blocks[i];
       
-      // 1. Check for Summary Block (Ignore blocks that are just aggregates)
-      const summaryIndicators = [
-        "Number of Accounts",
-        "Active Accounts",
-        "Overdue Accounts",
-        "Secured Accounts",
-        "UnSecured Accounts",
-        "Total Current Balance",
-        "Total Sanctioned Amount",
-        "Total Disbursed Amount"
-      ];
-
-      const isSummary = summaryIndicators.some(indicator => 
-        new RegExp(indicator.replace(/\s+/g, '\\s+'), 'i').test(block)
-      );
-
-      if (isSummary) {
-        summaryBlocksCount++;
-        audit.push(`Block ${blockCount} identified as SUMMARY - skipping.`);
-        continue;
-      }
-
-      const inst = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_INSTITUTION);
       const type = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_TYPE);
+      const ownership = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_OWNERSHIP);
+      const disbursedDate = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_DISBURSED_DATE);
+      const balance = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_BALANCE);
+      const disbAmt = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_DISB_AMT);
+      const overdue = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_OVERDUE);
+      const interest = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_INTEREST);
       const status = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_STATUS);
-      const opened = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_OPENED);
       const closed = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_CLOSED);
-      const sanctioned = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_DISBURSED);
-      const balStr = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_BALANCE);
-      const overdueStr = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_OVERDUE);
-      const emiStr = this.extractValue(block, CRIF_PATTERNS.ACCOUNTS.FIELD_EMI);
 
       const dpdHistory: DpdRecord[] = [];
       const dpdSectionMatch = block.match(CRIF_PATTERNS.ACCOUNTS.DPD_SECTION);
-      
       if (dpdSectionMatch) {
         const dpdSection = dpdSectionMatch[1];
         let dpdMatch;
         CRIF_PATTERNS.ACCOUNTS.DPD_CAPTURE.lastIndex = 0;
         while ((dpdMatch = CRIF_PATTERNS.ACCOUNTS.DPD_CAPTURE.exec(dpdSection)) !== null) {
-          const val = dpdMatch[1];
-          dpdHistory.push({ 
-            dpd: val, 
-            month: 'N/A', 
-            sourceAccount: type.value || 'CRIF Account' 
+          dpdHistory.push({
+            dpd: dpdMatch[1],
+            month: 'N/A',
+            sourceAccount: type.value || 'CRIF Account'
           });
         }
       }
 
-      // 2. Validate Account Record (Must contain at least TWO key tradeline indicators)
-      let indicatorsCount = 0;
-      if (opened.value) indicatorsCount++;
-      if (type.value) indicatorsCount++;
-      if (balStr.value && this.parseAmount(balStr.value) > 0) indicatorsCount++;
-      if (sanctioned.value && this.parseAmount(sanctioned.value) > 0) indicatorsCount++;
-      if (status.value) indicatorsCount++;
-      if (dpdHistory.length > 0) indicatorsCount++;
-
-      if (indicatorsCount >= 2 && (inst.value || type.value)) {
+      // Validating block: must have at least some key indicators to be a valid tradeline
+      if (type.value || balance.value || disbursedDate.value || dpdHistory.length > 0) {
         accounts.push({
-          institutionName: { value: inst.value || 'Institution', confidence: inst.confidence || 40 },
+          institutionName: { value: 'Financial Institution', confidence: 40 },
           loanType: { value: type.value || 'Account', confidence: type.confidence || 50 },
           accountNumber: { value: 'MASKED', confidence: 100 },
-          ownershipType: { value: 'Individual', confidence: 50 },
-          openDate: { value: opened.value, confidence: opened.confidence },
+          ownershipType: { value: ownership.value || 'Individual', confidence: ownership.confidence || 50 },
+          openDate: { value: disbursedDate.value, confidence: disbursedDate.confidence },
           lastPaymentDate: { value: null, confidence: 0 },
           closedDate: { value: closed.value, confidence: closed.confidence },
           reportedDate: { value: null, confidence: 0 },
-          currentBalance: { value: this.parseAmount(balStr.value), confidence: balStr.confidence },
-          sanctionAmount: { value: this.parseAmount(sanctioned.value), confidence: sanctioned.confidence },
-          overdueAmount: { value: this.parseAmount(overdueStr.value), confidence: overdueStr.confidence },
-          emi: { value: this.parseAmount(emiStr.value), confidence: emiStr.confidence },
-          interestRate: { value: null, confidence: 0 },
+          currentBalance: { value: this.parseAmount(balance.value), confidence: balance.confidence },
+          sanctionAmount: { value: this.parseAmount(disbAmt.value), confidence: disbAmt.confidence },
+          overdueAmount: { value: this.parseAmount(overdue.value), confidence: overdue.confidence },
+          emi: { value: 0, confidence: 0 },
+          interestRate: { value: interest.value ? parseFloat(interest.value) : null, confidence: interest.confidence },
           tenure: { value: null, confidence: 0 },
           paymentFrequency: { value: null, confidence: 0 },
-          accountStatus: { value: status.value || 'Active', confidence: status.confidence },
+          accountStatus: { value: status.value || (closed.value ? 'Closed' : 'Active'), confidence: 50 },
           dpdHistory
         });
-        validAccountsCount++;
-        audit.push(`Block ${blockCount}: VALID TRADELINE extracted (${inst.value || 'Unknown'}).`);
-      } else {
-        audit.push(`Block ${blockCount} discarded: Insufficient tradeline indicators (${indicatorsCount}).`);
       }
     }
-    
-    audit.push(`--- CRIF EXTRACTION SUMMARY ---`);
-    audit.push(`Summary Blocks Found (and ignored): ${summaryBlocksCount}`);
-    audit.push(`Valid Tradelines Extracted: ${validAccountsCount}`);
-    audit.push(`Total Blocks Scanned: ${blockCount}`);
+
+    if (expectedCount > 0 && accounts.length < (expectedCount * 0.8)) {
+      audit.push(`WARNING: CRIF account extraction incomplete. Extracted ${accounts.length}/${expectedCount}`);
+    } else {
+      audit.push(`CRIF Extraction Success: Found ${accounts.length} valid tradelines.`);
+    }
     
     return { accounts, audit };
   }
@@ -245,7 +202,7 @@ export class CrifParser {
       accounts,
       enquiries,
       analysis,
-      rawText: audit.join('\n') + '\n\n' + text, // Include audit at top of raw text for visibility
+      rawText: audit.join('\n') + '\n\n' + text, 
       source,
       bureau: 'CRIF',
       timestamp: new Date().toISOString(),
