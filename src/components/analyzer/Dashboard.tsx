@@ -4,7 +4,7 @@
 import React, { useState, useMemo } from 'react';
 import { ExtractedReport } from '@/lib/types/report';
 import { Card } from '@/components/ui/card';
-import { Shield, Landmark, History, AlertCircle, Download, Code, PieChart, TrendingUp, Wallet, CheckCircle2, Zap, Target, Activity, AlertTriangle, Info } from 'lucide-react';
+import { Shield, Landmark, History, AlertCircle, Download, Code, PieChart, TrendingUp, Wallet, CheckCircle2, Zap, Target, Activity, AlertTriangle, Info, Gavel, Scale, Briefcase } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -167,6 +167,73 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
               Based on Historic vs Recent window performance.
             </p>
           </div>
+        </Card>
+      </div>
+
+      {/* Decision Section */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <Card className="md:col-span-2 bento-card flex flex-col md:flex-row gap-8 items-center bg-card">
+           <div className="flex flex-col items-center text-center md:items-start md:text-left gap-2 min-w-[200px]">
+              <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Lending Decision</p>
+              <div className={cn(
+                "text-2xl font-headline font-bold px-4 py-2 rounded-xl",
+                analysis.recommendation.status === 'Approve' ? "bg-green-500/10 text-green-500" :
+                analysis.recommendation.status === 'Decline' ? "bg-destructive/10 text-destructive" :
+                "bg-orange-500/10 text-orange-500"
+              )}>
+                {analysis.recommendation.status}
+              </div>
+              <p className="text-[10px] text-muted-foreground mt-1">Rule-based automated policy engine</p>
+           </div>
+           
+           <div className="flex-1 space-y-3">
+              <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2 flex items-center gap-2">
+                <Gavel className="w-3.5 h-3.5" /> Logic Evidence
+              </p>
+              <div className="space-y-2">
+                {analysis.recommendation.reasons.map((reason, i) => (
+                  <div key={i} className="flex items-start gap-2.5 p-2.5 rounded-lg bg-muted/20 border border-border/50">
+                    <div className={cn(
+                      "w-1.5 h-1.5 rounded-full mt-1.5 shrink-0",
+                      analysis.recommendation.status === 'Approve' ? "bg-green-500" : "bg-orange-500"
+                    )} />
+                    <span className="text-xs font-medium text-foreground leading-tight">{reason}</span>
+                  </div>
+                ))}
+              </div>
+           </div>
+        </Card>
+
+        <Card className="bento-card flex flex-col justify-between bg-gradient-to-br from-card to-accent/5">
+           <div className="flex justify-between items-start">
+             <div className="space-y-1">
+               <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Bureau Strength</p>
+               <h4 className={cn(
+                 "text-lg font-headline font-bold",
+                 analysis.strengthScore.value > 70 ? "text-green-500" : analysis.strengthScore.value > 40 ? "text-primary" : "text-destructive"
+               )}>{analysis.strengthScore.level}</h4>
+             </div>
+             <Scale className="w-4 h-4 text-accent" />
+           </div>
+           
+           <div className="mt-6 space-y-4">
+              <div className="flex justify-between items-end mb-1">
+                <span className="text-[10px] font-bold uppercase text-muted-foreground">Profile Quality Score</span>
+                <span className="text-xl font-bold font-headline">{analysis.strengthScore.value}</span>
+              </div>
+              <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
+                <div 
+                  className={cn(
+                    "h-full transition-all duration-1000",
+                    analysis.strengthScore.value > 70 ? "bg-green-500" : analysis.strengthScore.value > 40 ? "bg-primary" : "bg-destructive"
+                  )} 
+                  style={{ width: `${analysis.strengthScore.value}%` }} 
+                />
+              </div>
+              <p className="text-[10px] text-muted-foreground leading-relaxed">
+                Aggregated from vintage, repayment depth, score stability, and active defaults.
+              </p>
+           </div>
         </Card>
       </div>
 
@@ -408,6 +475,12 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                        <span className="text-xs text-muted-foreground uppercase font-bold">Unsecured Exp.</span>
                        <span className="text-sm font-bold text-orange-500">₹{analysis.unsecuredExposure.toLocaleString()}</span>
                     </div>
+                    <div className="flex justify-between items-center py-2 border-b">
+                       <span className="text-xs text-muted-foreground uppercase font-bold">Total Overdue</span>
+                       <span className={cn("text-sm font-bold", analysis.totalOverdue > 0 ? "text-destructive" : "")}>
+                          ₹{analysis.totalOverdue.toLocaleString()}
+                       </span>
+                    </div>
                  </div>
               </Card>
 
@@ -433,6 +506,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                     {[
                        { label: "Enquiry Velocity", value: analysis.enquiryRisk },
                        { label: "Settlement Risk", value: analysis.settlementRisk },
+                       { label: "Portfolio Health", value: analysis.activeDelinquentAccounts > 0 ? 'High' : 'Low' },
                     ].map((risk, i) => (
                        <div key={i} className="flex justify-between items-center p-3 rounded-lg bg-muted/20">
                           <span className="text-xs font-bold uppercase tracking-wider">{risk.label}</span>
@@ -440,7 +514,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                              "text-[10px]",
                              risk.value === 'Low' ? "border-green-500 text-green-500" : ""
                           )}>
-                             {risk.value} Risk
+                             {risk.value === 'Low' ? 'Low Risk' : risk.value === 'High' ? 'High Risk' : risk.value}
                           </Badge>
                        </div>
                     ))}

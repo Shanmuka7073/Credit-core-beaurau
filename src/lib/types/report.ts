@@ -99,14 +99,17 @@ export interface EstimatedIncome {
   methodsUsed: string[];
 }
 
+export type RecommendationStatus = 'Approve' | 'Approve with Conditions' | 'Manual Review' | 'Decline';
+export type BureauStrength = 'Very Strong' | 'Strong' | 'Average' | 'Weak' | 'Very Weak';
+
 export interface CreditAnalysis {
   foir: number;
-  historicalRisk: string; // Clean, Mild, Moderate, High, Severe, Critical
-  recentRisk: string; // Low Risk, Mild Risk, Moderate Risk, High Risk
-  recoveryTrend: string; // Recovered Borrower, Ongoing Delinquency, Clean Bureau, Improving, No Major Delinquency
+  historicalRisk: string;
+  recentRisk: string;
+  recoveryTrend: string;
   enquiryRisk: 'Low' | 'Medium' | 'High' | 'Very High';
   settlementRisk: 'Low' | 'High';
-  vintage: number; // in months
+  vintage: number;
   creditUtilization: number;
   activeLoanCount: number;
   activePersonalLoans: number;
@@ -122,11 +125,22 @@ export interface CreditAnalysis {
   totalSanctioned: number;
   unsecuredExposure: number;
   securedExposure: number;
+  totalOverdue: number;
+  activeDelinquentAccounts: number;
   enquiryAnalysis: EnquiryAnalysis;
   estimatedIncome: EstimatedIncome;
   repaymentCapacity: RepaymentCapacity;
   profileCompleteness: number;
   systemConfidence: number;
+  // New Underwriting Fields
+  recommendation: {
+    status: RecommendationStatus;
+    reasons: string[];
+  };
+  strengthScore: {
+    level: BureauStrength;
+    value: number; // 0-100
+  };
 }
 
 export interface ExtractedReport {

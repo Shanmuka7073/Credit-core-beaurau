@@ -1,5 +1,5 @@
 
-import { LoanAccount, CreditAnalysis, Enquiry, EstimatedIncome, RepaymentCapacity } from '../types/report';
+import { LoanAccount, CreditAnalysis, Enquiry, EstimatedIncome, RepaymentCapacity, RecommendationStatus, BureauStrength } from '../types/report';
 
 function parseDate(dateStr: string): Date {
   const [day, month, year] = dateStr.split('-').map(Number);
@@ -148,12 +148,14 @@ export function calculateAnalysis(
   let totalSanctioned = 0;
   let unsecuredExposure = 0;
   let securedExposure = 0;
+  let totalOverdue = 0;
   let activeLoanCount = 0;
   let closedLoanCount = 0;
   let activePersonalLoans = 0;
   let activeGoldLoans = 0;
   let activeConsumerLoans = 0;
   let activeAutoLoans = 0;
+  let activeDelinquentAccounts = 0;
 
   let maxDpd = 0;
   let activeAccountPeakDPD = 0;
@@ -164,6 +166,7 @@ export function calculateAnalysis(
   accounts.forEach(acc => {
     const bal = acc.currentBalance.value;
     const sanction = acc.sanctionAmount.value;
+    const overdue = acc.overdueAmount.value;
     const type = acc.loanType.value.toLowerCase();
     const status = acc.accountStatus.value.toLowerCase();
     const closedDateStr = acc.closedDate.value;
@@ -173,16 +176,19 @@ export function calculateAnalysis(
       settlementRisk = 'High';
     }
 
-    // ACTIVE RULE: no closedDate AND balance > 0
     const isActive = !closedDateStr && bal > 0;
     if (isActive) {
       activeLoanCount++;
       totalEmi += acc.emi.value;
       totalOutstanding += bal;
+      totalOverdue += overdue;
+      if (overdue > 0) activeDelinquentAccounts++;
+
       if (type.includes('personal')) activePersonalLoans++;
       if (type.includes('gold')) activeGoldLoans++;
       if (type.includes('consumer')) activeConsumerLoans++;
       if (type.includes('auto') || type.includes('car')) activeAutoLoans++;
+
       if (type.includes('personal') || type.includes('credit card') || type.includes('consumer')) {
         unsecuredExposure += bal;
       } else {
@@ -193,25 +199,17 @@ export function calculateAnalysis(
     }
     totalSanctioned += sanction;
 
-    // STRICT DPD SCANNING: Only numeric, contextually verified
     acc.dpdHistory.forEach(record => {
       const val = parseInt(record.dpd);
       if (!isNaN(val)) {
         if (val > maxDpd) maxDpd = val;
-        
-        // Active Account Peak tracking
         if (isActive && val > activeAccountPeakDPD) {
           activeAccountPeakDPD = val;
         }
-        
-        // Month is in "MM-YY" format
         const [m, y] = record.month.split('-').map(Number);
         const fullYear = y < 50 ? 2000 + y : 1900 + y;
         const recordDate = new Date(fullYear, m - 1, 1);
-        
-        // Window check: months between reportDate and recordDate
         const diffMonths = (referenceDate.getFullYear() - recordDate.getFullYear()) * 12 + (referenceDate.getMonth() - recordDate.getMonth());
-        
         if (diffMonths >= 0 && diffMonths <= 12) {
           if (val > dpdLast12Months) dpdLast12Months = val;
         }
@@ -260,7 +258,6 @@ export function calculateAnalysis(
     else enquiryBuckets.typeCounts.other++;
   });
 
-  // HISTORICAL RISK
   let historicalRisk = 'Clean';
   if (maxDpd > 360) historicalRisk = 'Critical';
   else if (maxDpd > 180) historicalRisk = 'Severe';
@@ -268,22 +265,16 @@ export function calculateAnalysis(
   else if (maxDpd > 30) historicalRisk = 'Moderate';
   else if (maxDpd > 0) historicalRisk = 'Mild';
 
-  // RECENT RISK (12M)
   let recentRisk = 'Low Risk';
   if (dpdLast12Months > 90) recentRisk = 'High Risk';
   else if (dpdLast12Months > 30) recentRisk = 'Moderate Risk';
   else if (dpdLast12Months > 0) recentRisk = 'Mild Risk';
 
-  // RECOVERY TREND logic with Active Account caveat
   let recoveryTrend = 'No Major Delinquency';
   if (maxDpd === 0 && dpdLast12Months === 0) {
     recoveryTrend = 'Clean Bureau';
   } else if (maxDpd > 90 && dpdLast12Months === 0) {
-    if (activeAccountPeakDPD > 90) {
-      recoveryTrend = 'Recovered (Caution: Active Account Hist. Delinquency)';
-    } else {
-      recoveryTrend = 'Recovered Borrower';
-    }
+    recoveryTrend = activeAccountPeakDPD > 90 ? 'Recovered (Caution: Active Account Hist. Delinquency)' : 'Recovered Borrower';
   } else if (maxDpd > 90 && dpdLast12Months > 0) {
     recoveryTrend = 'Ongoing Delinquency';
   } else if (dpdLast12Months < maxDpd && dpdLast12Months > 0) {
@@ -295,6 +286,49 @@ export function calculateAnalysis(
   
   const repaymentCapacity = calculateRepaymentCapacity(accounts, referenceDate);
   const estimatedIncome = calculateEstimatedIncome(repaymentCapacity, accounts, score, vintageMonthsTotal);
+
+  // Recommendation Engine
+  const reasons: string[] = [];
+  let status: RecommendationStatus = 'Approve';
+
+  if (settlementRisk === 'High') {
+    status = 'Decline';
+    reasons.push('Historical settlement/write-off found');
+  } else if (dpdLast12Months > 30) {
+    status = 'Decline';
+    reasons.push('Significant recent delinquency (>30 DPD)');
+  } else if (totalOverdue > 0) {
+    status = 'Manual Review';
+    reasons.push('Active overdue amounts detected');
+  } else if (enquiryRisk === 'Very High') {
+    status = 'Manual Review';
+    reasons.push('Extreme credit seeking behavior (high enquiry velocity)');
+  } else if (activeAccountPeakDPD > 90) {
+    status = 'Approve with Conditions';
+    reasons.push('Severe historical delinquency on currently active accounts');
+  } else if (score && score < 700) {
+    status = 'Approve with Conditions';
+    reasons.push('Bureau score below benchmark');
+  }
+
+  if (reasons.length === 0) reasons.push('Meets all primary risk criteria');
+
+  // Bureau Strength Score
+  let strength = 50;
+  if (score) strength += (score - 600) / 6;
+  strength += (vintageMonthsTotal / 120) * 20;
+  strength += (closedLoanCount / 20) * 15;
+  if (maxDpd > 0) strength -= 20;
+  if (settlementRisk === 'High') strength -= 40;
+  if (totalOverdue > 0) strength -= 30;
+  
+  strength = Math.max(0, Math.min(100, strength));
+  let level: BureauStrength = 'Average';
+  if (strength > 85) level = 'Very Strong';
+  else if (strength > 70) level = 'Strong';
+  else if (strength > 40) level = 'Average';
+  else if (strength > 20) level = 'Weak';
+  else level = 'Very Weak';
 
   return {
     foir: estimatedIncome.max > 0 ? (totalEmi / estimatedIncome.max) * 100 : 0,
@@ -319,9 +353,14 @@ export function calculateAnalysis(
     totalSanctioned,
     unsecuredExposure,
     securedExposure,
+    totalOverdue,
+    activeDelinquentAccounts,
     enquiryAnalysis: enquiryBuckets,
     estimatedIncome,
     repaymentCapacity,
-    systemConfidence: 0
+    systemConfidence: 0,
+    profileCompleteness: 0,
+    recommendation: { status, reasons },
+    strengthScore: { level, value: Math.round(strength) }
   };
 }
