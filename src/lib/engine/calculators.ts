@@ -35,7 +35,7 @@ export function calculateAnalysis(
   let maxDpd = 0;
   let dpdLast12Months = 0;
   let oldestDate: Date | null = null;
-  let settlementRisk: 'Low' | 'High' = 'Low';
+  let settlementRisk: 'Low' | 'Medium' | 'High' = 'Low';
 
   const twelveMonthsAgo = new Date(referenceDate);
   twelveMonthsAgo.setFullYear(referenceDate.getFullYear() - 1);
@@ -54,9 +54,13 @@ export function calculateAnalysis(
       settlementRisk = 'High';
     }
 
-    // Active vs Closed Logic
-    const isClosed = !!closedDateStr || (bal === 0 && !!closedDateStr);
+    /**
+     * ACCOUNT CLASSIFICATION RULES:
+     * - Only mark ACTIVE when: closedDate is empty/null AND currentBalance > 0
+     * - Account should be CLOSED if: CLOSED DATE exists OR currentBalance <= 0
+     */
     const isActive = !closedDateStr && bal > 0;
+    const isClosed = !!closedDateStr || bal <= 0;
 
     if (isActive) {
       activeLoanCount++;
@@ -76,20 +80,27 @@ export function calculateAnalysis(
       }
     } else if (isClosed) {
       closedLoanCount++;
+      // We still include sanctioned amounts for closed loans in the summary pool
       totalSanctioned += sanction;
     }
 
     // DPD Analysis
     acc.dpdHistory.forEach(record => {
+      // Ignore 'XXX' and non-numeric strings
+      if (record.dpd === 'XXX') return;
+      
       const val = parseInt(record.dpd);
       if (!isNaN(val)) {
+        // Historical Max Calculation
         if (val > maxDpd) maxDpd = val;
         
-        // Check if record is within last 12 months of REPORT DATE
+        // Last 12 Months Calculation (relative to reportDate)
         if (record.month) {
           const [m, y] = record.month.split('-').map(Number);
           const fullYear = y < 50 ? 2000 + y : 1900 + y;
           const recordDate = new Date(fullYear, m - 1);
+          
+          // Check if record month falls within [referenceDate - 12m, referenceDate]
           if (recordDate >= twelveMonthsAgo && recordDate <= referenceDate) {
             if (val > dpdLast12Months) dpdLast12Months = val;
           }

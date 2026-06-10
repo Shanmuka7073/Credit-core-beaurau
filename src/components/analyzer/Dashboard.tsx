@@ -45,7 +45,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
           <h1 className="text-3xl font-headline font-bold text-foreground tracking-tight">Bureau Analysis Engine</h1>
           <p className="text-muted-foreground flex items-center gap-2 mt-1">
             <Shield className="w-4 h-4 text-accent" />
-            Extracted from {report.bureau} Report • Ref Date: {report.summary.reportDate.value}
+            Extracted from {report.bureau} Report • Reference Date: {report.summary.reportDate.value}
           </p>
         </div>
         <div className="flex gap-3 w-full md:w-auto">
@@ -79,7 +79,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
 
         <Card className="bento-card flex flex-col justify-between">
           <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Enquiry Insights</p>
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Enquiry Velocity</p>
             <TrendingUp className="w-4 h-4 text-accent" />
           </div>
           <div className="mt-4">
@@ -92,13 +92,13 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
 
         <Card className="bento-card flex flex-col justify-between">
           <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Active Accounts</p>
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Accounts Summary</p>
             <PieChart className="w-4 h-4 text-muted-foreground" />
           </div>
           <div className="mt-4 grid grid-cols-2 gap-2">
             <div>
               <p className="text-xl font-bold text-green-500">{report.summary.activeAccounts.value}</p>
-              <p className="text-[9px] uppercase font-bold text-muted-foreground">Open</p>
+              <p className="text-[9px] uppercase font-bold text-muted-foreground">Active</p>
             </div>
             <div>
               <p className="text-xl font-bold text-muted-foreground">{report.summary.closedAccounts.value}</p>
@@ -109,14 +109,22 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
 
         <Card className="bento-card flex flex-col justify-between">
           <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Max DPD</p>
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">DPD Analysis</p>
             <AlertCircle className="w-4 h-4 text-destructive" />
           </div>
-          <div className="mt-4">
-            <div className={cn("text-3xl font-headline font-bold", report.analysis.maxDpd > 30 ? "text-destructive" : "text-foreground")}>
-              {report.analysis.maxDpd}
+          <div className="mt-4 space-y-2">
+            <div className="flex justify-between items-end">
+              <div>
+                <p className="text-[8px] uppercase font-bold text-muted-foreground">Historical Max</p>
+                <div className="text-2xl font-headline font-bold">{report.analysis.maxDpd}</div>
+              </div>
+              <div className="text-right">
+                <p className="text-[8px] uppercase font-bold text-muted-foreground">Last 12 Months</p>
+                <div className={cn("text-2xl font-headline font-bold", report.analysis.dpdLast12Months > 30 ? "text-destructive" : "text-foreground")}>
+                  {report.analysis.dpdLast12Months}
+                </div>
+              </div>
             </div>
-            <p className="text-[10px] text-muted-foreground mt-1">Historical Peak: {report.analysis.maxDpd}</p>
           </div>
         </Card>
       </div>
@@ -128,7 +136,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
               <Landmark className="w-4 h-4 text-primary" />
               Underwriting FOIR
             </h3>
-            <p className="text-xs text-muted-foreground">Calculated relative to {report.summary.reportDate.value}</p>
+            <p className="text-xs text-muted-foreground">Relative to {report.summary.reportDate.value}</p>
           </div>
           
           <div className="space-y-4">
@@ -264,8 +272,9 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                         <p className="text-[9px] text-muted-foreground">{acc.interestRate.value ? `${acc.interestRate.value}%` : 'No Rate'}</p>
                       </TableCell>
                       <TableCell className="text-center">
-                        <Badge variant={acc.closedDate.value ? 'secondary' : 'outline'} className="text-[9px] px-2 py-0">
-                          {acc.closedDate.value ? 'CLOSED' : 'ACTIVE'}
+                        {/* Status calculation should align with calculator rules */}
+                        <Badge variant={acc.closedDate.value || acc.currentBalance.value <= 0 ? 'secondary' : 'outline'} className="text-[9px] px-2 py-0">
+                          {acc.closedDate.value || acc.currentBalance.value <= 0 ? 'CLOSED' : 'ACTIVE'}
                         </Badge>
                       </TableCell>
                       <TableCell>
@@ -273,7 +282,7 @@ export default function Dashboard({ report, onReset }: DashboardProps) {
                           {acc.dpdHistory.slice(0, 6).map((d, i) => (
                             <div key={i} className={cn(
                               "text-[8px] px-1 rounded flex flex-col items-center min-w-[24px]",
-                              d.dpd === '000' || d.dpd === 'STD' ? "bg-green-500/10 text-green-500" : "bg-destructive/10 text-destructive"
+                              d.dpd === '000' || d.dpd === 'STD' ? "bg-green-500/10 text-green-500" : d.dpd === 'XXX' ? "bg-muted text-muted-foreground" : "bg-destructive/10 text-destructive"
                             )}>
                               <span className="font-bold">{d.dpd}</span>
                               <span className="opacity-60">{d.month}</span>
