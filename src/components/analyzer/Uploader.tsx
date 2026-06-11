@@ -2,15 +2,13 @@
 "use client";
 
 import React, { useCallback, useState } from 'react';
-import { Upload, ShieldCheck, Lock, FileText, ImageIcon, Loader2, Check } from 'lucide-react';
+import { Upload, ShieldCheck, Lock, FileText, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { ReportEngine } from '@/lib/engine/report-engine';
 import { ExtractedReport } from '@/lib/types/report';
 import * as pdfjs from 'pdfjs-dist';
 import { createWorker } from 'tesseract.js';
-import { Label } from '@/components/ui/label';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 
 // Configure PDF.js Worker
 pdfjs.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjs.version}/pdf.worker.min.mjs`;
@@ -23,7 +21,6 @@ export default function Uploader({ onReportExtracted }: UploaderProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [status, setStatus] = useState<string>('');
-  const [selectedBureau, setSelectedBureau] = useState<'CIBIL' | 'CRIF'>('CIBIL');
   const { toast } = useToast();
 
   const extractTextFromPDF = async (file: File): Promise<string> => {
@@ -112,12 +109,15 @@ export default function Uploader({ onReportExtracted }: UploaderProps) {
         throw new Error('Insufficient text found in document.');
       }
 
-      setStatus(`Running ${selectedBureau} Extraction Engine...`);
-      const report = await ReportEngine.processText(extractedText, isPDF ? 'PDF' : 'Image', selectedBureau);
+      setStatus('Identifying Bureau Type...');
+      const detectedBureau = ReportEngine.detectBureau(extractedText);
+      
+      setStatus(`Detected ${detectedBureau} Report. Running Extraction...`);
+      const report = await ReportEngine.processText(extractedText, isPDF ? 'PDF' : 'Image', detectedBureau);
 
       toast({
         title: "Extraction Successful",
-        description: `Analysis complete for ${selectedBureau} report.`,
+        description: `Analysis complete for ${detectedBureau} report.`,
       });
 
       onReportExtracted(report);
@@ -139,7 +139,7 @@ export default function Uploader({ onReportExtracted }: UploaderProps) {
     setIsDragging(false);
     const file = e.dataTransfer.files[0];
     if (file) processFile(file);
-  }, [selectedBureau]);
+  }, []);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -156,44 +156,6 @@ export default function Uploader({ onReportExtracted }: UploaderProps) {
       </div>
 
       <div className="flex flex-col items-center gap-6">
-        <div className="bg-card border rounded-2xl p-6 w-full shadow-sm">
-          <Label className="text-sm font-bold text-muted-foreground uppercase tracking-wider mb-4 block">
-            Select Bureau Type
-          </Label>
-          <RadioGroup 
-            defaultValue="CIBIL" 
-            value={selectedBureau}
-            onValueChange={(v) => setSelectedBureau(v as 'CIBIL' | 'CRIF')}
-            className="grid grid-cols-2 gap-4"
-          >
-            <div className={cn(
-              "relative flex items-center justify-between p-4 rounded-xl border-2 transition-all cursor-pointer",
-              selectedBureau === 'CIBIL' ? "border-primary bg-primary/5" : "border-border hover:border-primary/50"
-            )}>
-              <div className="flex flex-col">
-                <span className="font-bold">CIBIL</span>
-                <span className="text-[10px] text-muted-foreground">TransUnion Report</span>
-              </div>
-              <RadioGroupItem value="CIBIL" id="cibil" className="sr-only" />
-              {selectedBureau === 'CIBIL' && <Check className="w-5 h-5 text-primary" />}
-              <Label htmlFor="cibil" className="absolute inset-0 cursor-pointer" />
-            </div>
-
-            <div className={cn(
-              "relative flex items-center justify-between p-4 rounded-xl border-2 transition-all cursor-pointer",
-              selectedBureau === 'CRIF' ? "border-accent bg-accent/5" : "border-border hover:border-accent/50"
-            )}>
-              <div className="flex flex-col">
-                <span className="font-bold">CRIF High Mark</span>
-                <span className="text-[10px] text-muted-foreground">High Mark CIR</span>
-              </div>
-              <RadioGroupItem value="CRIF" id="crif" className="sr-only" />
-              {selectedBureau === 'CRIF' && <Check className="w-5 h-5 text-accent" />}
-              <Label htmlFor="crif" className="absolute inset-0 cursor-pointer" />
-            </div>
-          </RadioGroup>
-        </div>
-
         <div
           onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
           onDragLeave={() => setIsDragging(false)}
@@ -222,9 +184,9 @@ export default function Uploader({ onReportExtracted }: UploaderProps) {
           </div>
 
           <div className="text-center space-y-2">
-            <h3 className="text-2xl font-headline font-semibold">Upload {selectedBureau} Report</h3>
+            <h3 className="text-2xl font-headline font-semibold">Upload Credit Bureau Report</h3>
             <p className="text-muted-foreground text-sm max-w-sm mx-auto">
-              Drop your PDF or Image here. All processing happens 100% locally.
+              Drop your CIBIL or CRIF PDF/Image here. Detection is automatic.
             </p>
           </div>
 
@@ -242,7 +204,7 @@ export default function Uploader({ onReportExtracted }: UploaderProps) {
         {[
           { icon: ShieldCheck, title: "Zero Data Leak", desc: "No files or data are ever uploaded." },
           { icon: Lock, title: "WASM Execution", desc: "High-performance extraction runs in a secure sandbox." },
-          { icon: FileText, title: "Deterministic", desc: "Rule-based parsing ensures reliable results." }
+          { icon: FileText, title: "Automatic Detection", desc: "Signature-based bureau identification." }
         ].map((feat, i) => (
           <div key={i} className="flex flex-col items-center text-center gap-3 p-4">
             <div className="w-12 h-12 bg-secondary rounded-xl flex items-center justify-center text-accent">
